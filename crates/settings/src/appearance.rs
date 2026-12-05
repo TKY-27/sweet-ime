@@ -1,8 +1,7 @@
+use crate::lucide_icons as lucide;
 use sweet_engine::theme::{AcrylicBlur, MIN_BG_ALPHA, Rgb};
 use sweet_engine::{Theme, UserTheme};
-use sweet_ui::eframe::egui::{
-    self, Color32, CornerRadius, FontId, Pos2, Shape, Stroke, Ui, Vec2, pos2,
-};
+use sweet_ui::eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Stroke, Ui, Vec2, pos2};
 
 /// Window backdrop material chosen to match the candidate window.
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
@@ -13,7 +12,7 @@ pub(super) enum BackdropMode {
     Opaque,
 }
 
-/// Vector icon identifier for each settings sidebar page.
+/// Icon identifier for each settings sidebar page.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum NavIcon {
     Input,
@@ -25,6 +24,23 @@ pub(super) enum NavIcon {
     Learning,
     Dictionary,
     About,
+}
+
+impl NavIcon {
+    /// The Lucide icon drawn for the page.
+    fn glyph(self) -> &'static str {
+        match self {
+            NavIcon::Input => lucide::KEYBOARD,
+            NavIcon::Keys => lucide::KEY_ROUND,
+            NavIcon::Romaji => lucide::LANGUAGES,
+            NavIcon::Apps => lucide::LAYOUT_GRID,
+            NavIcon::Theme => lucide::PALETTE,
+            NavIcon::Neural => lucide::SPARKLES,
+            NavIcon::Learning => lucide::BOOK_OPEN,
+            NavIcon::Dictionary => lucide::BOOK_MARKED,
+            NavIcon::About => lucide::INFO,
+        }
+    }
 }
 
 pub(super) struct Appearance {
@@ -281,9 +297,8 @@ impl Appearance {
         paint_nav_icon(
             ui.painter(),
             pos2(rect.left() + NAV_ICON_COLUMN / 2.0, rect.center().y),
-            icon,
+            icon.glyph(),
             icon_color,
-            NAV_ICON_SCALE,
         );
 
         let text_color = if selected {
@@ -331,16 +346,12 @@ impl Appearance {
                 egui::StrokeKind::Inside,
             );
         }
-        let color = ui.visuals().weak_text_color();
-        let center = pos2(rect.left() + NAV_ICON_COLUMN / 2.0, rect.center().y);
-        let scale = NAV_ICON_SCALE;
-        for dy in [-4.5, 0.0, 4.5] {
-            ui.painter().hline(
-                (center.x - 7.0 * scale)..=(center.x + 7.0 * scale),
-                center.y + dy * scale,
-                Stroke::new(1.35 * scale.sqrt(), color),
-            );
-        }
+        paint_nav_icon(
+            ui.painter(),
+            pos2(rect.left() + NAV_ICON_COLUMN / 2.0, rect.center().y),
+            lucide::MENU,
+            ui.visuals().weak_text_color(),
+        );
         response.on_hover_text(label)
     }
 
@@ -371,126 +382,32 @@ impl Appearance {
 const NAV_ROW_HEIGHT: f32 = 34.0;
 /// Width of the column the navigation icons are centered in.
 pub const NAV_ICON_COLUMN: f32 = 42.0;
-/// The navigation icons' size, relative to the shapes `paint_nav_icon` draws.
-const NAV_ICON_SCALE: f32 = 1.35;
+/// Size of the navigation icons: Lucide's 24-unit grid drawn 20 points wide.
+const NAV_ICON_SIZE: f32 = 20.0;
+/// The font family of the Lucide icons.
+const ICON_FAMILY: &str = "lucide-icons";
 
-/// Paints `icon` at `scale` times its size around `center`.
-fn paint_nav_icon(
-    painter: &egui::Painter,
-    center: Pos2,
-    icon: NavIcon,
-    color: Color32,
-    scale: f32,
-) {
-    let pt = |dx: f32, dy: f32| pos2(center.x + dx * scale, center.y + dy * scale);
-    let r = |radius: f32| radius * scale;
-    let corner = |radius: f32| CornerRadius::same((radius * scale).round() as u8);
-    let rect =
-        |x0: f32, y0: f32, x1: f32, y1: f32| egui::Rect::from_min_max(pt(x0, y0), pt(x1, y1));
-    let stroke = Stroke::new(1.35 * scale.sqrt(), color);
+/// Adds the Lucide icon font that the sidebar draws its icons with.
+pub(super) fn install_icon_font(ctx: &egui::Context) {
+    ctx.add_font(egui::epaint::text::FontInsert::new(
+        ICON_FAMILY,
+        egui::FontData::from_static(include_bytes!("../assets/lucide-icons.ttf")),
+        vec![egui::epaint::text::InsertFontFamily {
+            family: egui::FontFamily::Name(ICON_FAMILY.into()),
+            priority: egui::epaint::text::FontPriority::Highest,
+        }],
+    ));
+}
 
-    match icon {
-        NavIcon::Input => {
-            painter.rect_stroke(
-                rect(-6.0, -4.0, 6.0, 4.0),
-                corner(2.0),
-                stroke,
-                egui::StrokeKind::Middle,
-            );
-            for dx in [-3.2, 0.0, 3.2] {
-                painter.circle_filled(pt(dx, -1.4), r(0.7), color);
-            }
-            painter.line_segment([pt(-3.2, 1.8), pt(3.2, 1.8)], stroke);
-        }
-        NavIcon::Keys => {
-            painter.circle_stroke(pt(-2.8, 0.0), r(2.4), stroke);
-            painter.line_segment([pt(-0.4, 0.0), pt(5.8, 0.0)], stroke);
-            painter.line_segment([pt(3.3, 0.0), pt(3.3, 2.2)], stroke);
-            painter.line_segment([pt(5.2, 0.0), pt(5.2, 1.8)], stroke);
-        }
-        NavIcon::Romaji => {
-            let galley =
-                painter.layout_no_wrap("あ".to_owned(), FontId::proportional(14.0 * scale), color);
-            painter.galley(
-                pos2(
-                    center.x - galley.size().x * 0.5,
-                    center.y - galley.size().y * 0.5,
-                ),
-                galley,
-                color,
-            );
-        }
-        NavIcon::Apps => {
-            for dx in [-5.3, 0.9] {
-                for dy in [-5.3, 0.9] {
-                    painter.rect_stroke(
-                        rect(dx, dy, dx + 4.4, dy + 4.4),
-                        corner(1.0),
-                        stroke,
-                        egui::StrokeKind::Middle,
-                    );
-                }
-            }
-        }
-        NavIcon::Theme => {
-            painter.circle_stroke(center, r(5.5), stroke);
-            painter.circle_filled(pt(-2.0, -1.8), r(0.9), color);
-            painter.circle_filled(pt(2.0, -1.8), r(0.9), color);
-            painter.circle_filled(pt(-2.1, 1.8), r(0.9), color);
-            painter.circle_stroke(pt(2.0, 2.0), r(1.1), stroke);
-        }
-        NavIcon::Neural => {
-            let star = [
-                pt(0.0, -5.5),
-                pt(1.3, -1.3),
-                pt(5.5, 0.0),
-                pt(1.3, 1.3),
-                pt(0.0, 5.5),
-                pt(-1.3, 1.3),
-                pt(-5.5, 0.0),
-                pt(-1.3, -1.3),
-                pt(0.0, -5.5),
-            ]
-            .to_vec();
-            painter.add(Shape::line(star, stroke));
-            painter.circle_filled(pt(4.3, -4.0), r(0.85), color);
-        }
-        NavIcon::Learning => {
-            let left = [
-                pt(-5.4, -3.6),
-                pt(-0.2, -2.5),
-                pt(-0.2, 4.4),
-                pt(-5.4, 3.3),
-                pt(-5.4, -3.6),
-            ]
-            .to_vec();
-            let right = [
-                pt(5.4, -3.6),
-                pt(0.2, -2.5),
-                pt(0.2, 4.4),
-                pt(5.4, 3.3),
-                pt(5.4, -3.6),
-            ]
-            .to_vec();
-            painter.add(Shape::line(left, stroke));
-            painter.add(Shape::line(right, stroke));
-        }
-        NavIcon::Dictionary => {
-            painter.rect_stroke(
-                rect(-4.6, -5.3, 4.6, 5.3),
-                corner(2.0),
-                stroke,
-                egui::StrokeKind::Middle,
-            );
-            painter.line_segment([pt(-4.6, 3.0), pt(4.6, 3.0)], stroke);
-            painter.line_segment([pt(-2.1, -1.8), pt(2.4, -1.8)], stroke);
-        }
-        NavIcon::About => {
-            painter.circle_stroke(center, r(5.5), stroke);
-            painter.circle_filled(pt(0.0, -2.5), r(0.8), color);
-            painter.line_segment([pt(0.0, -0.6), pt(0.0, 3.0)], stroke);
-        }
-    }
+/// Paints a Lucide icon centered on `center`.
+fn paint_nav_icon(painter: &egui::Painter, center: Pos2, glyph: &str, color: Color32) {
+    painter.text(
+        center,
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        FontId::new(NAV_ICON_SIZE, egui::FontFamily::Name(ICON_FAMILY.into())),
+        color,
+    );
 }
 
 fn with_alpha(color: Color32, alpha: f32) -> Color32 {
@@ -714,6 +631,7 @@ mod tests {
     #[test]
     fn nav_rows_keep_the_sidebar_right_margin() {
         let ctx = egui::Context::default();
+        install_icon_font(&ctx);
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,

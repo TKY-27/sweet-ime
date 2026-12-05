@@ -133,6 +133,7 @@ stdenv.mkDerivation (finalAttrs: {
     install -Dm644 ../assets/licenses/sudachidict.txt "$out/share/sweet-ime/licenses/sudachidict.txt"
     install -Dm644 ../assets/licenses/gemoji.txt "$out/share/sweet-ime/licenses/gemoji.txt"
     install -Dm644 ../assets/licenses/emoji-data.txt "$out/share/sweet-ime/licenses/emoji-data.txt"
+    install -Dm644 ../assets/licenses/lucide.txt "$out/share/sweet-ime/licenses/lucide.txt"
     install -Dm644 ../assets/licenses/wayland-protocols.txt "$out/share/sweet-ime/licenses/wayland-protocols.txt"
     install -Dm644 ${mozc}/src/data/dictionary_oss/README.txt "$out/share/sweet-ime/licenses/dictionary-oss.txt"
     wrapProgram "$out/bin/sweet-settings" \

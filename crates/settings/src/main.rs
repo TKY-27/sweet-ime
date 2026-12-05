@@ -15,6 +15,7 @@ mod fcitx_theme;
 mod font_picker;
 mod keys_page;
 mod learning_page;
+mod lucide_icons;
 mod markdown;
 mod neural_page;
 mod reports_page;
@@ -273,6 +274,7 @@ impl App {
         page: Page,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         sweet_ui::setup(&cc.egui_ctx);
+        appearance::install_icon_font(&cc.egui_ctx);
         cc.egui_ctx.options_mut(|o| {
             o.input_options.line_scroll_speed = appearance::wheel_scroll_points();
         });
@@ -1313,6 +1315,7 @@ impl App {
             "システム辞書: Mozc OSS 辞書(IPAdic・沖縄辞書を含む)。それぞれのライセンスに従います。",
             "追加語彙: SudachiDict (Works Applications Co., Ltd.、Apache License 2.0)",
             "絵文字の名前: gemoji (GitHub, Inc.) と emoji-data (Cal Henderson)、MIT License",
+            "設定アプリのアイコン: Lucide (Lucide Icons and Contributors)、ISC License",
             "AI 変換モデル(任意・別途ダウンロード): zenz by Miwa Keita, CC BY-SA 4.0",
         ] {
             ui.label(RichText::new(line).small().weak());
