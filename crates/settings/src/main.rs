@@ -19,6 +19,7 @@ mod markdown;
 mod neural_page;
 mod reports_page;
 mod romaji_page;
+mod server_autostart;
 #[cfg(windows)]
 mod single_instance;
 #[cfg(not(target_os = "macos"))]
@@ -48,6 +49,13 @@ const WINDOW_TITLE: &str = "Sweet IME";
 const WINDOW_TITLE: &str = "Sweet IME の設定";
 
 fn main() -> eframe::Result<()> {
+    #[cfg(windows)]
+    if std::env::args().any(|a| a == "--sign-in") {
+        if let Err(error) = server_autostart::start_at_sign_in() {
+            eprintln!("sweet-server: {error}");
+        }
+        return update_ui::check_at_sign_in();
+    }
     #[cfg(not(target_os = "macos"))]
     if std::env::args().any(|a| a == "--check-update") {
         return update_ui::check_at_sign_in();
@@ -250,6 +258,7 @@ struct App {
     dict: dict_page::DictPage,
     reports: reports_page::ReportsSection,
     updater: update::Updater,
+    server_autostart: server_autostart::ServerAutostart,
     wheel: wheel::WheelEase,
     #[cfg(not(any(windows, target_os = "macos")))]
     notify_debug: update_ui::NotifyDebug,
@@ -352,6 +361,7 @@ impl App {
             dict: dict_page::DictPage::new(),
             reports: reports_page::ReportsSection::new(),
             updater,
+            server_autostart: Default::default(),
             wheel: wheel::WheelEase::default(),
             #[cfg(not(any(windows, target_os = "macos")))]
             notify_debug: Default::default(),
@@ -1258,6 +1268,7 @@ impl App {
                 );
             },
         );
+        self.server_autostart.show(ui);
         if update_ui::section(ui, &mut self.updater, &mut self.opts.update_check) {
             self.save();
         }

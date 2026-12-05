@@ -191,6 +191,9 @@ jobs:
             Copy-Item dist/system.dict data/system.dict
           }
 
+      - name: Test the staged sweet-server
+        run: python crates/server/tests/packaged_server.py dist/sweet-server.exe
+
       - name: Cache the zenz model
         id: zenz-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -207,7 +210,7 @@ jobs:
           }
           # Same package set as scripts/build.ps1, so Cargo resolves the same
           # features and reuses the installer's release artifacts.
-          cargo --config $env:WINDOWS_RELEASE_CONFIG build --locked --release -p sweet-tsf -p sweet-tsf-shim -p sweet-zenz -p sweet-settings -p sweet-installer --example harness
+          cargo --config $env:WINDOWS_RELEASE_CONFIG build --locked --release -p sweet-tsf -p sweet-tsf-shim -p sweet-zenz -p sweet-settings -p sweet-server -p sweet-installer --example harness
           if ($LASTEXITCODE) { throw 'harness build failed' }
           ./target/release/examples/harness.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -449,6 +452,10 @@ jobs:
         if: needs.changes.outputs.linux == 'true'
         run: nix develop --no-update-lock-file .#ibus-test --command sh crates/ibus/tests/run-ibus-harness.sh result
 
+      - name: Test the Nix sweet-server
+        if: needs.changes.outputs.linux == 'true'
+        run: python3 crates/server/tests/packaged_server.py result/bin/sweet-server
+
       - name: Publish the tested Linux package to Cachix
         if: github.event_name == 'push' && steps.cachix.outcome == 'success'
         continue-on-error: true
@@ -543,7 +550,9 @@ jobs:
           prefix="$RUNNER_TEMP/Sweet IME's & test"
           bash "$installer" --prefix "$prefix"
           sh crates/ibus/tests/run-ibus-harness.sh "$prefix"
+          python3 crates/server/tests/packaged_server.py "$prefix/bin/sweet-server"
           bash "$installer" --prefix "$prefix" --uninstall
+          test ! -e "$prefix/bin/sweet-server"
           test ! -e "$prefix/share/ibus/component/sweetime.xml"
           test ! -e "$prefix/libexec/ibus-engine-sweetime"
           test ! -e "$prefix/libexec/ibus-engine-sweetime.bin"

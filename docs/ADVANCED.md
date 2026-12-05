@@ -62,12 +62,16 @@ Mozc `evaluation.tsv`（397 件）では、ラティスのみ **76.8%** に対�
 
 IME 以外のプログラム（SKK クライアントなど）から Sweet IME の変換を使うためのサーバーです。[karukan](https://github.com/togatoga/karukan) の karukan-server と同じ API を話すので、karukan-server のクライアントはそのまま使えます（例: [goda-skk.vim](https://github.com/Shougo/goda-skk.vim) の `dictionary/karukan`）。学習はせず、受け取った読みや文章はログに残しません。
 
-### ビルドと起動
+### ログイン時に起動
+
+Windows・Linux・macOS の配布物には `sweet-server` が同梱されています。設定アプリの **情報 → HTTP サーバーを使う** をオンにすると、次回のログインから `127.0.0.1:3000` で起動します。既定はオフで、オフに戻した場合も次回のログインから反映されます。Linux では XDG 自動起動に対応したデスクトップセッションが必要です。Nix を使う場合は Sweet IME をシステムまたはユーザープロファイルに入れると、パッケージを更新しても自動起動の登録を使い続けられます。
+
+### ビルドと手動起動
 ```sh
 cargo build --release --locked -p sweet-server
 target/release/sweet-server [<system.dict>] [--listen 127.0.0.1:3000] [--zenz <.swz>]
 ```
-- **辞書**: 省略すると、fcitx5 版と同じ順（`SWEET_IME_DICT`、データディレクトリ、`XDG_DATA_DIRS` の下の `sweet-ime/system.dict`）に探し、最後に実行ファイルと同じ場所を探します。自分で作る場合は、Mozc OSS 辞書と SudachiDict の両方が必要です（SudachiDict がないと `cost_adjustments.tsv` の語が見つからず失敗します）。版は CI の `MOZC_REF` と `scripts/package-linux.sh` に合わせてください。
+- **辞書**: 省略すると、`SWEET_IME_DICT`、ユーザーのデータディレクトリ、実行ファイルと同じ場所またはパッケージに同梱された辞書、`XDG_DATA_DIRS` の下の `sweet-ime/system.dict` の順に探します。自分で作る場合は、Mozc OSS 辞書と SudachiDict の両方が必要です（SudachiDict がないと `cost_adjustments.tsv` の語が見つからず失敗します）。版は CI の `MOZC_REF` と `scripts/package-linux.sh` に合わせてください。
   ```sh
   cargo build --release --locked -p sweet-dictc
   target/release/sweet-dictc third_party/mozc-data/src/data/dictionary_oss data/system.dict third_party/sudachidict
@@ -104,10 +108,10 @@ curl -s -X POST -d '{"hiragana":"かんじ","num_candidates":5}' http://127.0.0.
 ### 制限
 汎用の HTTP サーバーではありません。ブラウザからの DNS リバインディングや CSRF を避けるため、次の要求は拒否します。
 - `Origin` ヘッダーの付いた要求（403）
-- ループバックで待ち受けているときに、`Host` が `localhost`・`127.0.0.1`・`[::1]` 以外の要求、`Host` のない要求（403）
+- `Host` のない要求、またはループバックで待ち受けているときに `Host` が `localhost` やループバック IP アドレスを指さない要求（403）
 - `Content-Length` のない POST（411）、`Transfer-Encoding` の付いた要求（501）、本文が 64 KiB を超える要求（413）、ヘッダーが 8 KiB を超える要求（431）
 
-接続は 10 秒何も届かなければ閉じ、同時に 16 本までです（それ以上は 503）。
+リクエストのヘッダーと本文は、受信待ちを開始してから合計 10 秒までに読み取ります。変換を処理する同時接続は 16 本までです。超過した接続には同時に最大 16 本まで 503 を返し、それを超える分は接続を閉じます。
 
 ## 設定ファイル一覧・`config.txt` リファレンス
 
