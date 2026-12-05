@@ -104,7 +104,6 @@ struct CandidateListView: View {
         .background(shape.fill(palette.background))
         .overlay(shape.strokeBorder(palette.border, lineWidth: CandidateMetrics.borderWidth))
         .clipShape(shape)
-        .animation(.easeOut(duration: CandidateMetrics.slide), value: model.selected)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("変換候補")
     }
@@ -240,10 +239,23 @@ final class CandidatePanel: NSPanel {
         }
         let size = candidatePanelSize(textWidth: measuredWidth, rows: candidates.count, footer: footer != nil)
         let frame = candidatePanelFrame(size: size, anchor: anchor, screen: screen.visibleFrame)
-        if model.candidates != candidates { model.candidates = candidates }
-        if model.selected != selected { model.selected = selected }
-        if model.footer != footer { model.footer = footer }
-        if model.width != frame.width { model.width = frame.width }
+        if model.candidates != candidates || model.width != frame.width {
+            // A new list, or the window's size: shown at once, without animation.
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                model.candidates = candidates
+                model.width = frame.width
+                model.selected = selected
+                model.footer = footer
+            }
+        } else if model.selected != selected || model.footer != footer {
+            // Only the selection bar moves.
+            withAnimation(.easeOut(duration: CandidateMetrics.slide)) {
+                model.selected = selected
+                model.footer = footer
+            }
+        }
         if self.frame != frame {
             setFrame(frame, display: false)
             // The shadow follows the drawn shape once SwiftUI has drawn it.
