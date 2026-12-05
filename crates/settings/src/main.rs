@@ -15,11 +15,13 @@ mod fcitx_theme;
 mod font_picker;
 mod keys_page;
 mod learning_page;
+mod lucide_icons;
 mod markdown;
 mod neural_page;
 mod reports_page;
 mod romaji_page;
 mod server_autostart;
+mod sidebar;
 #[cfg(windows)]
 mod single_instance;
 #[cfg(not(target_os = "macos"))]
@@ -259,6 +261,8 @@ struct App {
     reports: reports_page::ReportsSection,
     updater: update::Updater,
     server_autostart: server_autostart::ServerAutostart,
+    /// The sidebar shows only icons.
+    compact_nav: bool,
     wheel: wheel::WheelEase,
     #[cfg(not(any(windows, target_os = "macos")))]
     notify_debug: update_ui::NotifyDebug,
@@ -270,6 +274,7 @@ impl App {
         page: Page,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         sweet_ui::setup(&cc.egui_ctx);
+        appearance::install_icon_font(&cc.egui_ctx);
         cc.egui_ctx.options_mut(|o| {
             o.input_options.line_scroll_speed = appearance::wheel_scroll_points();
         });
@@ -362,6 +367,7 @@ impl App {
             reports: reports_page::ReportsSection::new(),
             updater,
             server_autostart: Default::default(),
+            compact_nav: sidebar::load_compact(),
             wheel: wheel::WheelEase::default(),
             #[cfg(not(any(windows, target_os = "macos")))]
             notify_debug: Default::default(),
@@ -494,32 +500,42 @@ impl eframe::App for App {
         let nav_frame = egui::Frame::new()
             .fill(theme.sidebar_fill)
             .inner_margin(sweet_ui::margin(sweet_ui::metrics::M, sweet_ui::metrics::L));
+        // The sidebar narrows to its icon column, and widens back, over the
+        // app's animation time.
+        let compact = ui.ctx().animate_bool_with_time(
+            egui::Id::unique("nav_compact"),
+            self.compact_nav,
+            ui.style().animation_time,
+        );
+        let nav_width = egui::lerp(NAV_WIDTH..=NAV_COMPACT_WIDTH, compact);
         let nav_resp = egui::Panel::left("nav")
             .resizable(false)
-            .exact_size(180.0)
+            .exact_size(nav_width)
             .frame(nav_frame)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("nav_scroll")
                     .auto_shrink(false)
                     .show(ui, |ui| {
-                        egui::Frame::new()
-                            .inner_margin(egui::Margin {
-                                left: 6,
-                                right: 2,
-                                top: 4,
-                                bottom: 2,
-                            })
-                            .show(ui, |ui| {
-                                ui.spacing_mut().interact_size.y = 0.0;
-                                // A long pre-release version wraps below the title
-                                // instead of widening the whole navigation column.
-                                sweet_ui::title_with_chips(
-                                    ui,
-                                    RichText::new("Sweet IME").size(18.5).strong(),
-                                    |row| row.pill(concat!("v", env!("CARGO_PKG_VERSION")), false),
-                                );
-                            });
+                        // The button and the app's name share one row, so the
+                        // pages stay where they are when the name hides. The
+                        // 情報 page shows the version.
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            let toggle = theme.navigation_toggle(ui, compact);
+                            if toggle.clicked() {
+                                self.compact_nav = !self.compact_nav;
+                                if let Err(e) = sidebar::save_compact(self.compact_nav) {
+                                    self.status = Some((
+                                        format!("サイドバーの状態を保存できませんでした: {e}"),
+                                        false,
+                                    ));
+                                }
+                            }
+                            if compact < 1.0 {
+                                nav_title(ui, toggle.rect.height(), 1.0 - compact);
+                            }
+                        });
                         ui.add_space(sweet_ui::metrics::M);
                         ui.spacing_mut().item_spacing.y = 3.0;
                         let mut active_indicator = None;
@@ -534,7 +550,8 @@ impl eframe::App for App {
                                 ui.add_space(sweet_ui::metrics::S);
                             }
                             let selected = self.page == p;
-                            let item = theme.navigation_item(ui, p.icon(), p.label(), selected);
+                            let item =
+                                theme.navigation_item(ui, p.icon(), p.label(), selected, compact);
                             if selected {
                                 active_indicator = Some((item.rect.left(), item.rect.center().y));
                             }
@@ -1000,6 +1017,33 @@ impl eframe::App for App {
 
 /// Gap on each side of the page's scroll bar.
 const SCROLL_GAP: f32 = sweet_ui::metrics::M;
+/// How far the sidebar title sits above the row's center. A Latin title's
+/// line box leaves room below the capitals, so centering the box puts the
+/// letters lower than the menu button's lines.
+const NAV_TITLE_LIFT: f32 = 1.5;
+
+/// The app's name beside the sidebar button, level with its lines. It fades
+/// with `shown` and is cut off at the sidebar's edge while the sidebar narrows.
+fn nav_title(ui: &mut egui::Ui, height: f32, shown: f32) {
+    let color = ui.visuals().strong_text_color().gamma_multiply(shown);
+    let galley = ui.painter().layout_no_wrap(
+        "Sweet IME".to_owned(),
+        egui::FontId::proportional(18.5),
+        color,
+    );
+    let size = egui::vec2(ui.available_width().max(0.0), height);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "Sweet IME"));
+    let top = rect.center().y - galley.size().y / 2.0 - NAV_TITLE_LIFT;
+    ui.painter()
+        .with_clip_rect(rect.intersect(ui.clip_rect()))
+        .galley(egui::pos2(rect.left(), top), galley, color);
+}
+
+/// The sidebar's width with labels.
+const NAV_WIDTH: f32 = 180.0;
+/// The sidebar's width with icons only: the icon column and the frame's margins.
+const NAV_COMPACT_WIDTH: f32 = appearance::NAV_ICON_COLUMN + 2.0 * sweet_ui::metrics::M;
 /// Pages wider than this look sparse in a maximized window.
 const MAX_PAGE_WIDTH: f32 = 920.0;
 
@@ -1290,6 +1334,7 @@ impl App {
             "システム辞書: Mozc OSS 辞書(IPAdic・沖縄辞書を含む)。それぞれのライセンスに従います。",
             "追加語彙: SudachiDict (Works Applications Co., Ltd.、Apache License 2.0)",
             "絵文字の名前: gemoji (GitHub, Inc.) と emoji-data (Cal Henderson)、MIT License",
+            "設定アプリのアイコン: Lucide (Lucide Icons and Contributors)、ISC License",
             "AI 変換モデル(任意・別途ダウンロード): zenz by Miwa Keita, CC BY-SA 4.0",
         ] {
             ui.label(RichText::new(line).small().weak());

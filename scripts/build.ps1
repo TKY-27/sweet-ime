@@ -87,6 +87,7 @@ try {
     Copy-Item assets\licenses\sudachidict.txt "$dist\licenses\sudachidict.txt"
     Copy-Item assets\licenses\gemoji.txt "$dist\licenses\gemoji.txt"
     Copy-Item assets\licenses\emoji-data.txt "$dist\licenses\emoji-data.txt"
+    Copy-Item assets\licenses\lucide.txt "$dist\licenses\lucide.txt"
 
     Get-ChildItem -Recurse $dist | Where-Object { -not $_.PSIsContainer } |
         Format-Table FullName, Length -AutoSize

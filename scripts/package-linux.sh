@@ -102,6 +102,7 @@ install -Dm644 assets/licenses/english-words.txt "$PKG_ROOT/files/share/sweet-im
 install -Dm644 assets/licenses/sudachidict.txt "$PKG_ROOT/files/share/sweet-ime/licenses/sudachidict.txt"
 install -Dm644 assets/licenses/gemoji.txt "$PKG_ROOT/files/share/sweet-ime/licenses/gemoji.txt"
 install -Dm644 assets/licenses/emoji-data.txt "$PKG_ROOT/files/share/sweet-ime/licenses/emoji-data.txt"
+install -Dm644 assets/licenses/lucide.txt "$PKG_ROOT/files/share/sweet-ime/licenses/lucide.txt"
 install -Dm644 assets/licenses/wayland-protocols.txt "$PKG_ROOT/files/share/sweet-ime/licenses/wayland-protocols.txt"
 if [ -f third_party/mozc-data/src/data/dictionary_oss/README.txt ]; then
     install -Dm644 third_party/mozc-data/src/data/dictionary_oss/README.txt \

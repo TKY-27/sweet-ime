@@ -1,8 +1,7 @@
+use crate::lucide_icons as lucide;
 use sweet_engine::theme::{AcrylicBlur, MIN_BG_ALPHA, Rgb};
 use sweet_engine::{Theme, UserTheme};
-use sweet_ui::eframe::egui::{
-    self, Color32, CornerRadius, FontId, Pos2, Shape, Stroke, Ui, Vec2, pos2,
-};
+use sweet_ui::eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Stroke, Ui, Vec2, pos2};
 
 /// Window backdrop material chosen to match the candidate window.
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
@@ -13,7 +12,7 @@ pub(super) enum BackdropMode {
     Opaque,
 }
 
-/// Vector icon identifier for each settings sidebar page.
+/// Icon identifier for each settings sidebar page.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum NavIcon {
     Input,
@@ -25,6 +24,23 @@ pub(super) enum NavIcon {
     Learning,
     Dictionary,
     About,
+}
+
+impl NavIcon {
+    /// The Lucide icon drawn for the page.
+    fn glyph(self) -> &'static str {
+        match self {
+            NavIcon::Input => lucide::KEYBOARD,
+            NavIcon::Keys => lucide::KEY_ROUND,
+            NavIcon::Romaji => lucide::LANGUAGES,
+            NavIcon::Apps => lucide::LAYOUT_GRID,
+            NavIcon::Theme => lucide::PALETTE,
+            NavIcon::Neural => lucide::SPARKLES,
+            NavIcon::Learning => lucide::BOOK_OPEN,
+            NavIcon::Dictionary => lucide::BOOK_MARKED,
+            NavIcon::About => lucide::INFO,
+        }
+    }
 }
 
 pub(super) struct Appearance {
@@ -234,15 +250,21 @@ pub(super) fn apply_with_backdrop(
 
 impl Appearance {
     /// Draws a sidebar navigation row with an inline vector icon and subtle hover pill.
+    /// `compact` runs from 0 (wide) to 1 (icons only) as the sidebar narrows: a
+    /// compact row shows the icon alone and names the page in a tooltip.
     pub fn navigation_item(
         &self,
         ui: &mut Ui,
         icon: NavIcon,
         label: &str,
         selected: bool,
+        compact: f32,
     ) -> egui::Response {
-        let desired = Vec2::new(ui.available_width(), 34.0);
+        let desired = Vec2::new(ui.available_width(), NAV_ROW_HEIGHT);
         let (rect, response) = ui.allocate_exact_size(desired, egui::Sense::click());
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, label)
+        });
         let fill = if selected {
             self.selected
         } else if response.hovered() {
@@ -274,8 +296,8 @@ impl Appearance {
         };
         paint_nav_icon(
             ui.painter(),
-            pos2(rect.left() + 21.0, rect.center().y),
-            icon,
+            pos2(rect.left() + NAV_ICON_COLUMN / 2.0, rect.center().y),
+            icon.glyph(),
             icon_color,
         );
 
@@ -284,12 +306,60 @@ impl Appearance {
         } else {
             visuals.text_color()
         };
-        let galley =
+        // The label fades out as the sidebar narrows, cut off at the row's edge.
+        let shown = 1.0 - compact;
+        if shown > 0.0 {
+            let text_color = text_color.gamma_multiply(shown);
+            let galley = ui.painter().layout_no_wrap(
+                label.to_owned(),
+                FontId::proportional(15.0),
+                text_color,
+            );
+            let text_pos = pos2(rect.left() + 40.0, rect.center().y - galley.size().y * 0.5);
             ui.painter()
-                .layout_no_wrap(label.to_owned(), FontId::proportional(15.0), text_color);
-        let text_pos = pos2(rect.left() + 35.0, rect.center().y - galley.size().y * 0.5);
-        ui.painter().galley(text_pos, galley, text_color);
-        response
+                .with_clip_rect(rect.intersect(ui.clip_rect()))
+                .galley(text_pos, galley, text_color);
+        }
+        if compact >= 0.5 {
+            response.on_hover_text(label)
+        } else {
+            response
+        }
+    }
+
+    /// The button above the navigation that shows or hides its labels:
+    /// three lines in the icon column, with the rows' hover pill.
+    pub fn navigation_toggle(&self, ui: &mut Ui, compact: f32) -> egui::Response {
+        let desired = Vec2::new(NAV_ICON_COLUMN, NAV_ROW_HEIGHT);
+        let (rect, response) = ui.allocate_exact_size(desired, egui::Sense::click());
+        let label = if compact >= 0.5 {
+            "サイドバーを広げる"
+        } else {
+            "サイドバーを狭くする"
+        };
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+        if response.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(sweet_ui::metrics::RADIUS_CONTROL),
+                self.hover_fill,
+            );
+        }
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                rect.shrink(1.0),
+                CornerRadius::same(sweet_ui::metrics::RADIUS_CONTROL),
+                egui::Stroke::new(2.0, self.accent),
+                egui::StrokeKind::Inside,
+            );
+        }
+        paint_nav_icon(
+            ui.painter(),
+            pos2(rect.left() + NAV_ICON_COLUMN / 2.0, rect.center().y),
+            lucide::MENU,
+            ui.visuals().weak_text_color(),
+        );
+        response.on_hover_text(label)
     }
 
     /// Paints the active sidebar accent bar, sliding smoothly between pages along Y.
@@ -315,113 +385,36 @@ impl Appearance {
     }
 }
 
-fn paint_nav_icon(painter: &egui::Painter, center: Pos2, icon: NavIcon, color: Color32) {
-    let pt = |dx: f32, dy: f32| pos2(center.x + dx, center.y + dy);
-    let rect =
-        |x0: f32, y0: f32, x1: f32, y1: f32| egui::Rect::from_min_max(pt(x0, y0), pt(x1, y1));
-    let stroke = Stroke::new(1.35, color);
+/// Height of a sidebar row.
+const NAV_ROW_HEIGHT: f32 = 34.0;
+/// Width of the column the navigation icons are centered in.
+pub const NAV_ICON_COLUMN: f32 = 42.0;
+/// Size of the navigation icons: Lucide's 24-unit grid drawn 20 points wide.
+const NAV_ICON_SIZE: f32 = 20.0;
+/// The font family of the Lucide icons.
+const ICON_FAMILY: &str = "lucide-icons";
 
-    match icon {
-        NavIcon::Input => {
-            painter.rect_stroke(
-                rect(-6.0, -4.0, 6.0, 4.0),
-                CornerRadius::same(2),
-                stroke,
-                egui::StrokeKind::Middle,
-            );
-            for dx in [-3.2, 0.0, 3.2] {
-                painter.circle_filled(pt(dx, -1.4), 0.7, color);
-            }
-            painter.line_segment([pt(-3.2, 1.8), pt(3.2, 1.8)], stroke);
-        }
-        NavIcon::Keys => {
-            painter.circle_stroke(pt(-2.8, 0.0), 2.4, stroke);
-            painter.line_segment([pt(-0.4, 0.0), pt(5.8, 0.0)], stroke);
-            painter.line_segment([pt(3.3, 0.0), pt(3.3, 2.2)], stroke);
-            painter.line_segment([pt(5.2, 0.0), pt(5.2, 1.8)], stroke);
-        }
-        NavIcon::Romaji => {
-            let galley = painter.layout_no_wrap("あ".to_owned(), FontId::proportional(14.0), color);
-            painter.galley(
-                pos2(
-                    center.x - galley.size().x * 0.5,
-                    center.y - galley.size().y * 0.5,
-                ),
-                galley,
-                color,
-            );
-        }
-        NavIcon::Apps => {
-            for dx in [-5.3, 0.9] {
-                for dy in [-5.3, 0.9] {
-                    painter.rect_stroke(
-                        rect(dx, dy, dx + 4.4, dy + 4.4),
-                        CornerRadius::same(1),
-                        stroke,
-                        egui::StrokeKind::Middle,
-                    );
-                }
-            }
-        }
-        NavIcon::Theme => {
-            painter.circle_stroke(center, 5.5, stroke);
-            painter.circle_filled(pt(-2.0, -1.8), 0.9, color);
-            painter.circle_filled(pt(2.0, -1.8), 0.9, color);
-            painter.circle_filled(pt(-2.1, 1.8), 0.9, color);
-            painter.circle_stroke(pt(2.0, 2.0), 1.1, stroke);
-        }
-        NavIcon::Neural => {
-            let star = [
-                pt(0.0, -5.5),
-                pt(1.3, -1.3),
-                pt(5.5, 0.0),
-                pt(1.3, 1.3),
-                pt(0.0, 5.5),
-                pt(-1.3, 1.3),
-                pt(-5.5, 0.0),
-                pt(-1.3, -1.3),
-                pt(0.0, -5.5),
-            ]
-            .to_vec();
-            painter.add(Shape::line(star, stroke));
-            painter.circle_filled(pt(4.3, -4.0), 0.85, color);
-        }
-        NavIcon::Learning => {
-            let left = [
-                pt(-5.4, -3.6),
-                pt(-0.2, -2.5),
-                pt(-0.2, 4.4),
-                pt(-5.4, 3.3),
-                pt(-5.4, -3.6),
-            ]
-            .to_vec();
-            let right = [
-                pt(5.4, -3.6),
-                pt(0.2, -2.5),
-                pt(0.2, 4.4),
-                pt(5.4, 3.3),
-                pt(5.4, -3.6),
-            ]
-            .to_vec();
-            painter.add(Shape::line(left, stroke));
-            painter.add(Shape::line(right, stroke));
-        }
-        NavIcon::Dictionary => {
-            painter.rect_stroke(
-                rect(-4.6, -5.3, 4.6, 5.3),
-                CornerRadius::same(2),
-                stroke,
-                egui::StrokeKind::Middle,
-            );
-            painter.line_segment([pt(-4.6, 3.0), pt(4.6, 3.0)], stroke);
-            painter.line_segment([pt(-2.1, -1.8), pt(2.4, -1.8)], stroke);
-        }
-        NavIcon::About => {
-            painter.circle_stroke(center, 5.5, stroke);
-            painter.circle_filled(pt(0.0, -2.5), 0.8, color);
-            painter.line_segment([pt(0.0, -0.6), pt(0.0, 3.0)], stroke);
-        }
-    }
+/// Adds the Lucide icon font that the sidebar draws its icons with.
+pub(super) fn install_icon_font(ctx: &egui::Context) {
+    ctx.add_font(egui::epaint::text::FontInsert::new(
+        ICON_FAMILY,
+        egui::FontData::from_static(include_bytes!("../assets/lucide-icons.ttf")),
+        vec![egui::epaint::text::InsertFontFamily {
+            family: egui::FontFamily::Name(ICON_FAMILY.into()),
+            priority: egui::epaint::text::FontPriority::Highest,
+        }],
+    ));
+}
+
+/// Paints a Lucide icon centered on `center`.
+fn paint_nav_icon(painter: &egui::Painter, center: Pos2, glyph: &str, color: Color32) {
+    painter.text(
+        center,
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        FontId::new(NAV_ICON_SIZE, egui::FontFamily::Name(ICON_FAMILY.into())),
+        color,
+    );
 }
 
 fn with_alpha(color: Color32, alpha: f32) -> Color32 {
@@ -643,64 +636,64 @@ mod tests {
     }
 
     #[test]
-    fn nav_rows_keep_the_sidebar_right_margin() {
-        let ctx = egui::Context::default();
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(800.0, 600.0),
-            )),
-            ..Default::default()
-        };
-        let mut item_right = 0.0;
-        let mut item_left = 0.0;
-        let mut panel_left = 0.0;
-        let mut panel_right = 0.0;
-        let mut output = ctx.run_ui(input, |ui| {
-            let app =
-                apply_with_backdrop(ui, Theme::Dark, &UserTheme::default(), BackdropMode::Opaque);
-            let frame = egui::Frame::new()
-                .fill(app.sidebar_fill)
-                .inner_margin(sweet_ui::margin(sweet_ui::metrics::M, sweet_ui::metrics::L));
-            let panel = egui::Panel::left("nav_test")
-                .resizable(false)
-                .exact_size(180.0)
-                .frame(frame)
-                .show(ui, |ui| {
-                    egui::ScrollArea::vertical()
-                        .id_salt("nav_test_scroll")
-                        .auto_shrink(false)
-                        .show(ui, |ui| {
-                            egui::Frame::new()
-                                .inner_margin(egui::Margin {
-                                    left: 6,
-                                    right: 2,
-                                    top: 4,
-                                    bottom: 2,
-                                })
-                                .show(ui, |ui| {
-                                    ui.spacing_mut().interact_size.y = 0.0;
-                                    sweet_ui::title_with_chips(
-                                        ui,
-                                        egui::RichText::new("Sweet IME").size(18.5).strong(),
-                                        |row| {
-                                            row.pill(concat!("v", env!("CARGO_PKG_VERSION")), false)
-                                        },
-                                    );
+    fn nav_rows_keep_the_sidebar_margins_in_both_widths() {
+        for (width, compact) in [(crate::NAV_WIDTH, 0.0), (crate::NAV_COMPACT_WIDTH, 1.0)] {
+            let ctx = egui::Context::default();
+            install_icon_font(&ctx);
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                ..Default::default()
+            };
+            let mut rows = Vec::new();
+            let mut panel_rect = egui::Rect::NOTHING;
+            let mut output = ctx.run_ui(input, |ui| {
+                let app = apply_with_backdrop(
+                    ui,
+                    Theme::Dark,
+                    &UserTheme::default(),
+                    BackdropMode::Opaque,
+                );
+                // The same frame, header and rows as the app's sidebar.
+                let frame = egui::Frame::new()
+                    .fill(app.sidebar_fill)
+                    .inner_margin(sweet_ui::margin(sweet_ui::metrics::M, sweet_ui::metrics::L));
+                let panel = egui::Panel::left("nav_test")
+                    .resizable(false)
+                    .exact_size(width)
+                    .frame(frame)
+                    .show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("nav_test_scroll")
+                            .auto_shrink(false)
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    rows.push(app.navigation_toggle(ui, compact).rect);
                                 });
-                            let item = app.navigation_item(ui, NavIcon::Input, "入力", false);
-                            item_left = item.rect.left();
-                            item_right = item.rect.right();
-                        });
-                });
-            panel_left = panel.response.rect.left();
-            panel_right = panel.response.rect.right();
-        });
-        output.textures_delta.clear();
-        assert!(
-            item_right <= panel_right - sweet_ui::metrics::M + 0.5,
-            "the navigation row must keep the right margin: item {item_left}..{item_right}, panel {panel_left}..{panel_right}"
-        );
+                                let item =
+                                    app.navigation_item(ui, NavIcon::Input, "入力", false, compact);
+                                rows.push(item.rect);
+                            });
+                    });
+                panel_rect = panel.response.rect;
+            });
+            output.textures_delta.clear();
+            let margin = sweet_ui::metrics::M;
+            for row in &rows {
+                assert!(
+                    row.left() >= panel_rect.left() + margin - 0.5
+                        && row.right() <= panel_rect.right() - margin + 0.5,
+                    "a sidebar {width} wide must keep its margins: row {row:?}, panel {panel_rect:?}"
+                );
+            }
+            if compact == 1.0 {
+                // Icons only: each row is the icon column.
+                let item = rows[1];
+                assert!((item.width() - NAV_ICON_COLUMN).abs() < 0.5, "{item:?}");
+            }
+        }
     }
 
     #[test]
