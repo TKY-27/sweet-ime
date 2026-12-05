@@ -1,14 +1,23 @@
 //! Per-user login startup for the optional bundled conversion server.
 
 use std::io;
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use sweet_ui::eframe::egui;
 use sweet_ui::{card, toggle};
 
+/// The address the server listens on by default.
+const ADDRESS: ([u8; 4], u16) = ([127, 0, 0, 1], 3000);
+/// How often the page checks whether the server answers.
+const PROBE_INTERVAL: Duration = Duration::from_secs(3);
+
 #[derive(Default)]
 pub struct ServerAutostart {
     error: Option<String>,
+    /// When the server was last checked, and whether it accepted a connection.
+    probe: Option<(Instant, bool)>,
 }
 
 impl ServerAutostart {
@@ -41,7 +50,48 @@ impl ServerAutostart {
             ui.label(format!("自動起動の設定を確認できませんでした。{error}"));
         } else if !available {
             ui.label("同梱の sweet-server が見つかりません。");
+        } else if enabled {
+            ui.label(self.status(ui.ctx()));
         }
+    }
+
+    /// Whether something answers on the server's address, checked every
+    /// few seconds while the page is open.
+    fn status(&mut self, ctx: &egui::Context) -> String {
+        let now = Instant::now();
+        let running = match self.probe {
+            Some((at, running)) if now.duration_since(at) < PROBE_INTERVAL => running,
+            _ => {
+                let address = SocketAddr::from(ADDRESS);
+                let running =
+                    TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_ok();
+                self.probe = Some((now, running));
+                running
+            }
+        };
+        ctx.request_repaint_after(PROBE_INTERVAL);
+        if running {
+            return "127.0.0.1:3000 で動いています。".into();
+        }
+        let mut text =
+            "今は動いていません。オンにしたあとは、次回のログインから起動します。".to_string();
+        if let Some(log) = log_file() {
+            text.push_str(&format!(
+                "起動しないときは {} を確認してください。",
+                log.display()
+            ));
+        }
+        text
+    }
+}
+
+/// Where the server started at login writes its messages. Linux desktop
+/// sessions keep the output of autostart entries themselves.
+fn log_file() -> Option<PathBuf> {
+    if cfg!(any(windows, target_os = "macos")) {
+        sweet_engine::paths::data_dir().map(|dir| dir.join("sweet-server.log"))
+    } else {
+        None
     }
 }
 
@@ -78,6 +128,10 @@ fn set_enabled(enabled: bool) -> io::Result<()> {
         if !server.is_file() {
             return Err(io::Error::new(io::ErrorKind::NotFound, "sweet-server"));
         }
+        // launchd does not create the log's folder.
+        if let Some(dir) = log_file().as_deref().and_then(Path::parent) {
+            std::fs::create_dir_all(dir)?;
+        }
         let contents = registration(&server)?;
         sweet_engine::user_file::write(&path, &contents)
     } else {
@@ -100,15 +154,33 @@ pub fn start_at_sign_in() -> io::Result<()> {
     use std::process::{Command, Stdio};
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    if startup_file()?.try_exists()? {
-        Command::new(server_path()?)
-            .creation_flags(CREATE_NO_WINDOW)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
+    if !startup_file()?.try_exists()? {
+        return Ok(());
     }
-    Ok(())
+    // The settings app has no console, so keep the server's messages, such
+    // as a port already in use, where the settings page points to.
+    let log = log_file().and_then(|path| {
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        std::fs::File::create(path).ok()
+    });
+    let stderr = match &log {
+        Some(file) => Stdio::from(file.try_clone()?),
+        None => Stdio::null(),
+    };
+    let spawned = Command::new(server_path()?)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(stderr)
+        .spawn();
+    if let (Err(error), Some(mut file)) = (&spawned, log) {
+        use std::io::Write;
+        let _ = writeln!(
+            file,
+            "sweet-settings: could not start sweet-server: {error}"
+        );
+    }
+    spawned.map(drop)
 }
 
 #[cfg(unix)]
@@ -167,10 +239,19 @@ fn profile_path(server: &Path) -> Option<PathBuf> {
 
 #[cfg(target_os = "macos")]
 fn registration(server: &Path) -> io::Result<String> {
-    let exec = path_text(server)?
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
+    let xml = |text: &str| {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    let exec = xml(path_text(server)?);
+    let log = match log_file() {
+        Some(log) => format!(
+            "\n  <key>StandardErrorPath</key><string>{}</string>",
+            xml(path_text(&log)?)
+        ),
+        None => String::new(),
+    };
     Ok(format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -179,7 +260,7 @@ fn registration(server: &Path) -> io::Result<String> {
   <key>Label</key><string>io.github.sweetime.server</string>
   <key>ProgramArguments</key><array><string>{exec}</string></array>
   <key>RunAtLoad</key><true/>
-  <key>LimitLoadToSessionType</key><string>Aqua</string>
+  <key>LimitLoadToSessionType</key><string>Aqua</string>{log}
 </dict>
 </plist>
 "#

@@ -66,6 +66,10 @@ IME 以外のプログラム（SKK クライアントなど）から Sweet IME �
 
 Windows・Linux・macOS の配布物には `sweet-server` が同梱されています。設定アプリの **情報 → HTTP サーバーを使う** をオンにすると、次回のログインから `127.0.0.1:3000` で起動します。既定はオフで、オフに戻した場合も次回のログインから反映されます。Linux では XDG 自動起動に対応したデスクトップセッションが必要です。Nix を使う場合は Sweet IME をシステムまたはユーザープロファイルに入れると、パッケージを更新しても自動起動の登録を使い続けられます。
 
+- スイッチがオンのとき、設定画面に `127.0.0.1:3000` で動いているかどうかを表示します。
+- 起動時のメッセージ（ポートが使用中など）は、Windows では `%LOCALAPPDATA%\SweetIME\sweet-server.log`、macOS では `~/Library/Application Support/SweetIME/sweet-server.log` に残ります。Linux ではデスクトップセッションのログに出ます。
+- Linux の `install.sh --uninstall` は、そのインストール先のサーバーを起動する自動起動の登録も削除します。macOS でアプリを削除するときは、先にスイッチをオフにするか、`~/Library/LaunchAgents/io.github.sweetime.server.plist` を削除してください。
+
 ### ビルドと手動起動
 ```sh
 cargo build --release --locked -p sweet-server

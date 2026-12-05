@@ -551,7 +551,17 @@ jobs:
           bash "$installer" --prefix "$prefix"
           sh crates/ibus/tests/run-ibus-harness.sh "$prefix"
           python3 crates/server/tests/packaged_server.py "$prefix/bin/sweet-server"
+          # Uninstalling removes this installation's login entry for the server, and only that.
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/config"
+          entry="$XDG_CONFIG_HOME/autostart/sweet-ime-server.desktop"
+          mkdir -p "$XDG_CONFIG_HOME/autostart"
+          printf '[Desktop Entry]\nTryExec=/opt/other/bin/sweet-server\n' > "$entry"
           bash "$installer" --prefix "$prefix" --uninstall
+          test -e "$entry"
+          bash "$installer" --prefix "$prefix"
+          printf '[Desktop Entry]\nTryExec=%s/bin/sweet-server\n' "$prefix" > "$entry"
+          bash "$installer" --prefix "$prefix" --uninstall
+          test ! -e "$entry"
           test ! -e "$prefix/bin/sweet-server"
           test ! -e "$prefix/share/ibus/component/sweetime.xml"
           test ! -e "$prefix/libexec/ibus-engine-sweetime"

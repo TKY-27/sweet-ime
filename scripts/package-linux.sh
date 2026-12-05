@@ -227,6 +227,19 @@ if [ "$UNINSTALL" -eq 1 ]; then
         "${PREFIX}/share/fcitx5/inputmethod/sweetime.conf" \
         "${PREFIX}/share/applications/sweet-settings.desktop"
     /usr/bin/rm -rf "${PREFIX}/share/sweet-ime" "${PREFIX}/share/fcitx5/themes"/sweet-ime-*
+    # The settings app registers the server's login startup for the user
+    # who ran it. Remove that entry when it starts this installation's server.
+    if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+        USER_HOME="$(/usr/bin/getent passwd "$SUDO_USER" 2>/dev/null | /usr/bin/cut -d: -f6 || true)"
+        USER_CONFIG="${USER_HOME:+$USER_HOME/.config}"
+    else
+        USER_CONFIG="${XDG_CONFIG_HOME:-${HOME:+$HOME/.config}}"
+    fi
+    SERVER_ENTRY="${USER_CONFIG:+$USER_CONFIG/autostart/sweet-ime-server.desktop}"
+    if [ -n "$SERVER_ENTRY" ] && [ -f "$SERVER_ENTRY" ] &&
+        /bin/grep -qxF "TryExec=${PREFIX}/bin/sweet-server" "$SERVER_ENTRY"; then
+        /usr/bin/rm -f "$SERVER_ENTRY"
+    fi
     echo "Sweet IME uninstalled from ${PREFIX} (addon dir: ${ADDON_DIR})."
     exit 0
 fi
