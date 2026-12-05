@@ -1062,6 +1062,85 @@ pub fn setting_divider(ui: &mut egui::Ui) {
     );
 }
 
+/// A [`setting_row`] inside a [`card_group`] that shows or hides `content`
+/// below it when clicked, with a chevron on the right. Starts closed; egui
+/// remembers whether it is open by `id_salt`. It opens and closes over the
+/// Ui's animation time, like [`toggle`].
+pub fn disclosure_row(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    title: &str,
+    desc: &str,
+    content: impl FnOnce(&mut egui::Ui),
+) {
+    let id = ui.make_persistent_id(id_salt);
+    let open_id = id.with("open");
+    let height_id = id.with("height");
+    let mut open = ui
+        .data_mut(|d| d.get_persisted::<bool>(open_id))
+        .unwrap_or(false);
+    let time = animation_time(ui, id);
+    let openness = ui.ctx().animate_bool_with_time(id, open, time);
+    let row = ui
+        .scope(|ui| {
+            setting_row(ui, title, desc, |ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), egui::Sense::hover());
+                // A ">" turning into a "v" as the section opens.
+                let rot = egui::emath::Rot2::from_angle(openness * std::f32::consts::FRAC_PI_2);
+                let c = rect.center();
+                let points = [
+                    Vec2::new(-2.5, -5.0),
+                    Vec2::new(2.5, 0.0),
+                    Vec2::new(-2.5, 5.0),
+                ]
+                .map(|p| c + rot * p);
+                let color = ui.visuals().widgets.inactive.fg_stroke.color;
+                ui.painter().line(points.to_vec(), Stroke::new(1.5, color));
+            });
+        })
+        .response;
+    let response = ui
+        .interact(row.rect, id.with("row"), egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.clicked() {
+        open = !open;
+        ui.data_mut(|d| d.insert_persisted(open_id, open));
+        ui.ctx().request_repaint();
+    }
+    if openness <= 0.0 {
+        return;
+    }
+    let body = |ui: &mut egui::Ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        setting_divider(ui);
+        content(ui);
+        let height = ui.min_rect().height();
+        ui.data_mut(|d| d.insert_temp(height_id, height));
+    };
+    if openness >= 1.0 {
+        ui.scope(body);
+        return;
+    }
+    // While animating, lay the body out in full and show its top part.
+    let shown = ui
+        .data(|d| d.get_temp::<f32>(height_id))
+        .map_or(0.0, |h| (h * openness).round());
+    let top = ui.cursor().min;
+    let width = ui.available_width();
+    let visible = egui::Rect::from_min_size(top, Vec2::new(width, shown));
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(egui::Rect::from_min_size(
+                top,
+                Vec2::new(width, f32::INFINITY),
+            ))
+            .layout(*ui.layout()),
+    );
+    child.set_clip_rect(ui.clip_rect().intersect(visible));
+    body(&mut child);
+    ui.advance_cursor_after_rect(visible);
+}
+
 /// Lays out a row with `left` content and a right-aligned `control`, keeping
 /// top/bottom padding symmetrical and vertically centering the shorter side
 /// against the full row height.

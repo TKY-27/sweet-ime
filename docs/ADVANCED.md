@@ -58,6 +58,65 @@ Mozc `evaluation.tsv`（397 件）では、ラティスのみ **76.8%** に対�
 - コマンドラインでは `sweet-dictc --external <単語リスト> <出力.dict>` で作れます。できたファイルを `dictionaries` フォルダに置くと使われます。
 - Windows では、辞書を使っているアプリがファイルを開いたままにします。設定で削除できないときはオフにして、アプリを再起動してから削除してください。
 
+## sweet-server（karukan-server 互換の HTTP サーバー）
+
+IME 以外のプログラム（SKK クライアントなど）から Sweet IME の変換を使うためのサーバーです。[karukan](https://github.com/togatoga/karukan) の karukan-server と同じ API を話すので、karukan-server のクライアントはそのまま使えます（例: [goda-skk.vim](https://github.com/Shougo/goda-skk.vim) の `dictionary/karukan`）。学習はせず、受け取った読みや文章はログに残しません。
+
+### ログイン時に起動
+
+Windows・Linux・macOS の配布物には `sweet-server` が同梱されています。設定アプリの **情報 → HTTP サーバーを使う** をオンにすると、次回のログインから `127.0.0.1:3000` で起動します。既定はオフで、オフに戻した場合も次回のログインから反映されます。Linux では XDG 自動起動に対応したデスクトップセッションが必要です。Nix を使う場合は Sweet IME をシステムまたはユーザープロファイルに入れると、パッケージを更新しても自動起動の登録を使い続けられます。
+
+- スイッチがオンのとき、設定画面に `127.0.0.1:3000` で動いているかどうかを表示します。karukan-server など別のプログラムがポートを使っているときは、そのことを表示します。
+- 起動時のメッセージ（ポートが使用中など）は、Windows では `%LOCALAPPDATA%\SweetIME\sweet-server.log`、macOS では `~/Library/Application Support/SweetIME/sweet-server.log` に残ります。Linux ではデスクトップセッションのログに出ます。
+- Linux の `install.sh --uninstall` は、そのインストール先のサーバーを起動する自動起動の登録も削除します。macOS でアプリを削除するときは、先にスイッチをオフにするか、`~/Library/LaunchAgents/io.github.sweetime.server.plist` を削除してください。
+
+### ビルドと手動起動
+```sh
+cargo build --release --locked -p sweet-server
+target/release/sweet-server [<system.dict>] [--listen 127.0.0.1:3000] [--zenz <.swz>]
+```
+- **辞書**: 省略すると、`SWEET_IME_DICT`、ユーザーのデータディレクトリ、実行ファイルと同じ場所またはパッケージに同梱された辞書、`XDG_DATA_DIRS` の下の `sweet-ime/system.dict` の順に探します。自分で作る場合は、Mozc OSS 辞書と SudachiDict の両方が必要です（SudachiDict がないと `cost_adjustments.tsv` の語が見つからず失敗します）。版は CI の `MOZC_REF` と `scripts/package-linux.sh` に合わせてください。
+  ```sh
+  cargo build --release --locked -p sweet-dictc
+  target/release/sweet-dictc third_party/mozc-data/src/data/dictionary_oss data/system.dict third_party/sudachidict
+  ```
+- **待ち受け**: 既定は `127.0.0.1:3000`（karukan-server と同じ）です。`--listen` で変えられます。ループバック以外を指定すると、起動時に警告を出します。
+- **zenz モデル（任意）**: `--zenz`、環境変数 `SWEET_ZENZ`、インストール済みのもの（`scripts/get-zenz.sh` で入る `~/.local/share/sweet-ime/zenz.swz` など）の順に探し、見つからなければ辞書だけで変換します。
+
+systemd のユーザーユニットにする例:
+```ini
+# ~/.config/systemd/user/sweet-server.service
+[Unit]
+Description=sweet-server (Sweet IME over HTTP)
+
+[Service]
+ExecStart=%h/src/sweet-ime/target/release/sweet-server
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now sweet-server
+```
+
+### API
+```sh
+curl -s -X POST -d '{"hiragana":"かんじ","num_candidates":5}' http://127.0.0.1:3000/api/kanji/convert
+# {"candidates":["感じ","漢字","幹事","かんじ","監事"]}
+```
+- `POST /api/kanji/convert`: `hiragana`（読み、256 文字まで）、`context`（前の文、任意。末尾 256 文字を使います）、`num_candidates`（既定 1、1〜20。karukan-server と同じ）。候補は `sweet-cli eval` と同じく、モデルで並べ替えた最良のものの後に、ラティスの N-best を重複なく続けたものです。karukan-server の `model`・`beam_search_type` は受け取って無視します。
+- `GET /api/health`: `{"status":"ok","server":"sweet-server"}`（`server` は karukan-server にない項目です）
+
+### 制限
+汎用の HTTP サーバーではありません。ブラウザからの DNS リバインディングや CSRF を避けるため、次の要求は拒否します。
+- `Origin` ヘッダーの付いた要求（403）
+- `Host` のない要求、またはループバックで待ち受けているときに `Host` が `localhost` やループバック IP アドレスを指さない要求（403）
+- `Content-Length` のない POST（411）、`Transfer-Encoding` の付いた要求（501）、本文が 64 KiB を超える要求（413）、ヘッダーが 8 KiB を超える要求（431）
+
+リクエストのヘッダーと本文は、受信待ちを開始してから合計 10 秒までに読み取ります。変換を処理する同時接続は 16 本までです。超過した接続には同時に最大 16 本まで 503 を返し、それを超える分は接続を閉じます。
+
 ## 設定ファイル一覧・`config.txt` リファレンス
 
 | ファイル | Windows (`%APPDATA%\SweetIME\`) | Linux (`$XDG_CONFIG_HOME/sweet-ime/`) | macOS (`~/Library/Application Support/SweetIME/`) |
@@ -67,6 +126,7 @@ Mozc `evaluation.tsv`（397 件）では、ラティスのみ **76.8%** に対�
 | `romaji.tsv` | ローマ字テーブル（Mozc 形式） | ローマ字テーブル | ローマ字テーブル |
 | `user_theme.txt` | 現在のユーザーテーマ | 現在のユーザーテーマ | — |
 | `user_themes.txt` | 名前付き保存ユーザーテーマ | 名前付き保存ユーザーテーマ | — |
+| `settings-app.txt` | 設定アプリのサイドバーの幅（`sidebar = compact` でアイコンだけ、`full` で広い表示） | 同じ | 同じ |
 | `history.tsv` | 学習履歴 | 学習履歴 | 学習履歴 |
 | `user_dict.tsv` | ユーザー辞書（Mozc / MS IME 形式インポート対応） | ユーザー辞書 | ユーザー辞書 |
 | `reports.tsv` | 誤変換レポート | 誤変換レポート | 誤変換レポート |

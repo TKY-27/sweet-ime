@@ -34,7 +34,7 @@ done
 cp "$dictionary" "$resources/system.dict"
 cp LICENSE "$settings_resources/licenses/sweet-ime.txt"
 cp "$mozc/README.txt" "$settings_resources/licenses/dictionary-oss.txt"
-cp assets/licenses/{english-words,sudachidict,gemoji,emoji-data}.txt "$settings_resources/licenses/"
+cp assets/licenses/{english-words,sudachidict,gemoji,emoji-data,lucide}.txt "$settings_resources/licenses/"
 cp scripts/get-zenz.sh "$settings_resources/"
 
 iconset="$work/SweetIME.iconset"
@@ -47,24 +47,28 @@ iconutil -c icns "$iconset" -o "$resources/SweetIME.icns"
 cp "$resources/SweetIME.icns" "$settings_resources/"
 
 cargo build --locked --release --target aarch64-apple-darwin --target x86_64-apple-darwin \
-    -p sweet-macos -p sweet-settings -p sweet-zenz
+    -p sweet-macos -p sweet-settings -p sweet-zenz -p sweet-server
 for arch in arm64 x86_64; do
     rust_arch=$arch
     [[ $arch != arm64 ]] || rust_arch=aarch64
     target="$rust_arch-apple-darwin"
     binaries="$CARGO_TARGET_DIR/$target/release"
-    xcrun clang -O2 -arch "$arch" -fobjc-arc -Wall -Wextra -Wno-unused-parameter \
-        macos/main.m macos/candidate_panel.m "$binaries/libsweet_macos.a" -o "$work/SweetIME-$arch" \
+    xcrun swiftc -O -swift-version 5 -target "$arch-apple-macos$MACOSX_DEPLOYMENT_TARGET" \
+        -import-objc-header macos/bridging.h \
+        macos/main.swift macos/InputController.swift macos/CandidatePanel.swift \
+        -Xlinker "$binaries/libsweet_macos.a" -o "$work/SweetIME-$arch" \
         -framework AppKit -framework Carbon -framework CoreFoundation -framework InputMethodKit \
-        -framework QuartzCore -framework Security \
-        -liconv -lSystem -lc -lm
+        -framework Security -framework SwiftUI \
+        -liconv -lc -lm
     cp "$binaries/sweet-settings" "$work/sweet-settings-$arch"
     cp "$binaries/sweet-zenz-pack" "$work/sweet-zenz-pack-$arch"
+    cp "$binaries/sweet-server" "$work/sweet-server-$arch"
 done
 
 lipo -create "$work"/SweetIME-{arm64,x86_64} -output "$app/Contents/MacOS/SweetIME"
 lipo -create "$work"/sweet-settings-{arm64,x86_64} -output "$settings/Contents/MacOS/sweet-settings"
 lipo -create "$work"/sweet-zenz-pack-{arm64,x86_64} -output "$settings/Contents/MacOS/sweet-zenz-pack"
+lipo -create "$work"/sweet-server-{arm64,x86_64} -output "$settings/Contents/MacOS/sweet-server"
 for exe in "$app/Contents/MacOS/SweetIME" "$settings/Contents/MacOS/"*; do
     chmod +x "$exe"
     lipo "$exe" -verify_arch arm64 x86_64
@@ -72,6 +76,7 @@ done
 
 identity=${MACOS_CODESIGN_IDENTITY:--}
 codesign --force --sign "$identity" "$settings/Contents/MacOS/sweet-zenz-pack"
+codesign --force --sign "$identity" "$settings/Contents/MacOS/sweet-server"
 codesign --force --sign "$identity" "$settings"
 codesign --force --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
