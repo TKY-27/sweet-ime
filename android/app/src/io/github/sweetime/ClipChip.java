@@ -7,6 +7,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
@@ -105,7 +106,8 @@ final class ClipChip {
         GradientDrawable shape = new GradientDrawable();
         shape.setCornerRadius(dp(18));
         shape.setColor(theme.key);
-        view.setBackground(shape);
+        view.setBackground(new InsetDrawable(shape, 0, dp(6), 0, dp(6)));
+        view.setPadding(dp(10), 0, dp(14), 0);
         view.setContentDescription("クリップボードから貼り付け: " + preview);
         view.setOnClickListener(v -> {
             ClipData current = recent();
@@ -123,7 +125,6 @@ final class ClipChip {
     private void create() {
         view = new LinearLayout(context);
         view.setGravity(Gravity.CENTER_VERTICAL);
-        view.setPadding(dp(10), 0, dp(14), 0);
         view.setFocusable(true);
         View icon = new View(context) {
             private final RectF bounds = new RectF();

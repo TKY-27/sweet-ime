@@ -41,6 +41,8 @@ import java.util.concurrent.Future;
 /** The input method service and its candidate bar. */
 public final class SweetIme extends InputMethodService implements KeyboardView.Listener {
     private static final String TAG = "SweetIME";
+    private static final int TOOLBAR_BUTTON_DP = 48;
+    private static final int SETTINGS_BUTTON_DP = 52;
 
     private static volatile boolean ready;
     private static volatile boolean loading;
@@ -336,7 +338,7 @@ public final class SweetIme extends InputMethodService implements KeyboardView.L
         panelTitle.setPadding(dp(14), 0, 0, 0);
         toolbar.addView(panelTitle, new LinearLayout.LayoutParams(0, dp(48), 1));
         undoButton = iconButton(() -> Icons.UNDO, "確定を取り消して読みに戻す", this::onUndo);
-        toolbar.addView(undoButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        toolbar.addView(undoButton, new LinearLayout.LayoutParams(dp(TOOLBAR_BUTTON_DP), dp(48)));
         cloudButton = iconButton(() -> Icons.CLOUD, "Simejiで顔文字を検索", this::requestCloud);
         cloudButton.setVisibility(View.GONE);
         expandButton = iconButton(() -> candidatesExpanded ? Icons.COLLAPSE : Icons.EXPAND,
@@ -369,7 +371,7 @@ public final class SweetIme extends InputMethodService implements KeyboardView.L
                     updatePanelVisibility();
                     if (clipboardOpen) clipboardPanel.open(theme);
                 });
-        toolbar.addView(clipboardButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        toolbar.addView(clipboardButton, new LinearLayout.LayoutParams(dp(TOOLBAR_BUTTON_DP), dp(48)));
         root.addView(toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
         toolbarRow = toolbar;
 
@@ -543,6 +545,10 @@ public final class SweetIme extends InputMethodService implements KeyboardView.L
 
     private void refreshCandidateRowTheme(LinearLayout row) {
         if (row == null) return;
+        if (settingsGearButton != null && row.getChildAt(0) == settingsGearButton) {
+            settingsGearButton.invalidate();
+            return;
+        }
         Theme t = currentTheme();
         for (int i = 0; i < row.getChildCount(); i++) {
             View child = row.getChildAt(i);
@@ -553,8 +559,6 @@ public final class SweetIme extends InputMethodService implements KeyboardView.L
                 }
             } else if (i % 2 == 1) {
                 child.setBackgroundColor(t.specialKey);
-            } else {
-                child.invalidate(); // Settings icon
             }
         }
     }
@@ -1141,7 +1145,7 @@ public final class SweetIme extends InputMethodService implements KeyboardView.L
     private void clearUndo() {
         undoTarget = null;
         if (keyboard != null) keyboard.setUndoAvailable(false);
-        if (undoButton != null) undoButton.setVisibility(View.GONE);
+        setUndoButtonVisible(false);
     }
 
     /** Returns the absolute UTF-16 caret offset if this exact text precedes it. */
@@ -1476,7 +1480,7 @@ public final class SweetIme extends InputMethodService implements KeyboardView.L
         panelTitle.setVisibility(panel ? View.VISIBLE : View.GONE);
         panelTitle.setText(emojiOpen ? "絵文字" : clipboardOpen ? "クリップボード" : "候補一覧");
         panelTitle.setTextColor(theme.text);
-        undoButton.setVisibility(!panel && undoTarget != null ? View.VISIBLE : View.GONE);
+        setUndoButtonVisible(!panel && undoTarget != null);
         expandButton.setVisibility(!clipboardOpen && !emojiOpen && candidateItems.length > 1
                 ? View.VISIBLE : View.GONE);
         String expandLabel = candidatesExpanded ? "候補を閉じる" : "候補を展開";
@@ -1546,6 +1550,20 @@ public final class SweetIme extends InputMethodService implements KeyboardView.L
         if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
     }
 
+    private void setUndoButtonVisible(boolean visible) {
+        if (undoButton == null) return;
+        undoButton.setVisibility(visible ? View.VISIBLE : View.GONE);
+        centerClipSlot();
+    }
+
+    private void centerClipSlot() {
+        if (clipSlot == null) return;
+        // Balance the settings button against the clipboard and optional undo buttons.
+        int endWidth = dp(TOOLBAR_BUTTON_DP) * (undoButton.getVisibility() == View.VISIBLE ? 2 : 1);
+        int difference = endWidth - dp(SETTINGS_BUTTON_DP);
+        clipSlot.setPaddingRelative(Math.max(0, difference), 0, Math.max(0, -difference), 0);
+    }
+
     /** Shows the settings button and the clip chip again while nothing is typed. */
     private void refreshIdleToolbar() {
         if (hidingInput || candidateRow == null || candidateItems.length != 0) return;
@@ -1571,13 +1589,11 @@ public final class SweetIme extends InputMethodService implements KeyboardView.L
                     row.removeAllViews();
                     detach(settingsGearButton);
                     row.addView(settingsGearButton, new LinearLayout.LayoutParams(
-                            dp(52), ViewGroup.LayoutParams.MATCH_PARENT));
+                            dp(SETTINGS_BUTTON_DP), ViewGroup.LayoutParams.MATCH_PARENT));
                     if (chip != null) {
                         if (clipSlot == null) {
                             clipSlot = new FrameLayout(this);
-                            // The settings button is 4 dp wider than the
-                            // clipboard button: center on the whole bar.
-                            clipSlot.setPadding(0, 0, dp(52 - 48), 0);
+                            centerClipSlot();
                         }
                         detach(clipSlot);
                         // Between the settings and clipboard buttons, centered.
@@ -1588,7 +1604,8 @@ public final class SweetIme extends InputMethodService implements KeyboardView.L
                 if (chip != null && chip.getParent() != clipSlot) {
                     detach(chip);
                     clipSlot.addView(chip, new FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT, dp(36), Gravity.CENTER));
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                            Gravity.CENTER));
                 }
             } else if (row.getChildCount() > 0) {
                 row.removeAllViews();
