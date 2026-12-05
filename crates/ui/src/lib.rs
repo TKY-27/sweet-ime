@@ -1062,6 +1062,51 @@ pub fn setting_divider(ui: &mut egui::Ui) {
     );
 }
 
+/// A [`setting_row`] inside a [`card_group`] that shows or hides `content`
+/// below it when clicked, with a chevron on the right. Starts closed; egui
+/// remembers whether it is open by `id_salt`.
+pub fn disclosure_row(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    title: &str,
+    desc: &str,
+    content: impl FnOnce(&mut egui::Ui),
+) {
+    use egui::collapsing_header::CollapsingState;
+    let id = ui.make_persistent_id(id_salt);
+    let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, false);
+    let openness = state.openness(ui.ctx());
+    let row = ui
+        .scope(|ui| {
+            setting_row(ui, title, desc, |ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), egui::Sense::hover());
+                // A ">" turning into a "v" as the section opens.
+                let rot = egui::emath::Rot2::from_angle(openness * std::f32::consts::FRAC_PI_2);
+                let c = rect.center();
+                let points = [
+                    Vec2::new(-2.5, -5.0),
+                    Vec2::new(2.5, 0.0),
+                    Vec2::new(-2.5, 5.0),
+                ]
+                .map(|p| c + rot * p);
+                let color = ui.visuals().widgets.inactive.fg_stroke.color;
+                ui.painter().line(points.to_vec(), Stroke::new(1.5, color));
+            });
+        })
+        .response;
+    let response = ui
+        .interact(row.rect, id.with("row"), egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.clicked() {
+        state.toggle(ui);
+    }
+    state.show_body_unindented(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        setting_divider(ui);
+        content(ui);
+    });
+}
+
 /// Lays out a row with `left` content and a right-aligned `control`, keeping
 /// top/bottom padding symmetrical and vertically centering the shorter side
 /// against the full row height.
