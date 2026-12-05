@@ -235,7 +235,7 @@ pub(super) fn apply_with_backdrop(
 impl Appearance {
     /// Draws a sidebar navigation row with an inline vector icon and subtle hover pill.
     /// `compact` runs from 0 (wide) to 1 (icons only) as the sidebar narrows: a
-    /// compact row shows a larger icon alone and names the page in a tooltip.
+    /// compact row shows the icon alone and names the page in a tooltip.
     pub fn navigation_item(
         &self,
         ui: &mut Ui,
@@ -283,7 +283,7 @@ impl Appearance {
             pos2(rect.left() + NAV_ICON_COLUMN / 2.0, rect.center().y),
             icon,
             icon_color,
-            nav_icon_scale(compact),
+            NAV_ICON_SCALE,
         );
 
         let text_color = if selected {
@@ -297,7 +297,7 @@ impl Appearance {
         let galley =
             ui.painter()
                 .layout_no_wrap(label.to_owned(), FontId::proportional(15.0), text_color);
-        let text_pos = pos2(rect.left() + 35.0, rect.center().y - galley.size().y * 0.5);
+        let text_pos = pos2(rect.left() + 40.0, rect.center().y - galley.size().y * 0.5);
         // While the sidebar narrows, the label stays inside its row.
         ui.painter()
             .with_clip_rect(rect.intersect(ui.clip_rect()))
@@ -333,7 +333,7 @@ impl Appearance {
         }
         let color = ui.visuals().weak_text_color();
         let center = pos2(rect.left() + NAV_ICON_COLUMN / 2.0, rect.center().y);
-        let scale = nav_icon_scale(compact);
+        let scale = NAV_ICON_SCALE;
         for dy in [-4.5, 0.0, 4.5] {
             ui.painter().hline(
                 (center.x - 7.0 * scale)..=(center.x + 7.0 * scale),
@@ -371,12 +371,8 @@ impl Appearance {
 const NAV_ROW_HEIGHT: f32 = 34.0;
 /// Width of the column the navigation icons are centered in.
 pub const NAV_ICON_COLUMN: f32 = 42.0;
-/// How much larger the icons are when the sidebar shows only them.
-const NAV_COMPACT_ICON_SCALE: f32 = 1.35;
-
-fn nav_icon_scale(compact: f32) -> f32 {
-    egui::lerp(1.0..=NAV_COMPACT_ICON_SCALE, compact)
-}
+/// The navigation icons' size, relative to the shapes `paint_nav_icon` draws.
+const NAV_ICON_SCALE: f32 = 1.35;
 
 /// Paints `icon` at `scale` times its size around `center`.
 fn paint_nav_icon(
