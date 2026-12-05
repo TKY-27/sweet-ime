@@ -287,11 +287,16 @@ impl Context {
             })
             .collect();
         let mut selected = None;
+        // The footer: "index / total" while converting, a Tab hint for predictions.
+        let mut footer = None;
         let list = self.page();
         let candidates = list.as_ref().map_or(&[][..], |list| {
             let start = list.page_start();
             if list.kind == ListKind::Conversion {
                 selected = Some(list.selected - start);
+                footer = Some(format!("{} / {}", list.selected + 1, list.items.len()));
+            } else {
+                footer = Some("Tab".to_string());
             }
             &list.items[start..(start + list.page_size).min(list.items.len())]
         });
@@ -302,6 +307,7 @@ impl Context {
             "spans": spans,
             "candidates": candidates,
             "selected": selected,
+            "footer": footer,
         });
         // JSON serialization escapes control characters, including NUL.
         self.snapshot = CString::new(value.to_string()).expect("JSON is NUL-free");
@@ -576,6 +582,8 @@ mod tests {
         assert!(context.handle(0x20, ' ' as u32, 0));
         let state: serde_json::Value =
             serde_json::from_slice(context.snapshot().to_bytes()).unwrap();
+        let total = state["footer"].as_str().unwrap();
+        assert!(total.starts_with("1 / "), "{total}");
         let row = state["candidates"]
             .as_array()
             .unwrap()
