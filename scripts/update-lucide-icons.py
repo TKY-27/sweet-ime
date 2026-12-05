@@ -46,7 +46,8 @@ def main() -> None:
     info = json.loads(fetch("font/info.json"))
     codes = {name: int(info[icon]["encodedCode"].lstrip("\\"), 16) for name, icon in ICONS.items()}
 
-    font = TTFont(io.BytesIO(fetch("font/lucide.ttf")))
+    # Keep the font's own timestamp, so the same version gives the same file.
+    font = TTFont(io.BytesIO(fetch("font/lucide.ttf")), recalcTimestamp=False)
     # The icons are looked up by character. Lucide's ligature table (icon
     # names as text) does not decode with fontTools, and is not needed.
     for tag in ("GSUB", "GPOS", "GDEF"):
@@ -70,7 +71,9 @@ def main() -> None:
     for name, icon in ICONS.items():
         lines.append(f"/// `{icon}`")
         lines.append(f"pub const {name}: &str = \"\\u{{{codes[name]:04x}}}\";")
-    (ROOT / "crates/settings/src/lucide_icons.rs").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (ROOT / "crates/settings/src/lucide_icons.rs").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8", newline="\n"
+    )
 
     (ROOT / "assets/licenses/lucide.txt").write_bytes(fetch("LICENSE"))
     print(f"{len(ICONS)} icons, {out.stat().st_size} bytes")
