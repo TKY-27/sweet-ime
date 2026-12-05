@@ -515,17 +515,29 @@ impl eframe::App for App {
                     .id_salt("nav_scroll")
                     .auto_shrink(false)
                     .show(ui, |ui| {
-                        // The window's title names the app, and the 情報 page
-                        // shows the version, so the sidebar starts with its button.
-                        if theme.navigation_toggle(ui, compact).clicked() {
-                            self.compact_nav = !self.compact_nav;
-                            if let Err(e) = sidebar::save_compact(self.compact_nav) {
-                                self.status = Some((
-                                    format!("サイドバーの状態を保存できませんでした: {e}"),
-                                    false,
-                                ));
+                        // The button and the app's name share one row, so the
+                        // pages stay where they are when the name hides. The
+                        // 情報 page shows the version.
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            if theme.navigation_toggle(ui, compact).clicked() {
+                                self.compact_nav = !self.compact_nav;
+                                if let Err(e) = sidebar::save_compact(self.compact_nav) {
+                                    self.status = Some((
+                                        format!("サイドバーの状態を保存できませんでした: {e}"),
+                                        false,
+                                    ));
+                                }
                             }
-                        }
+                            if compact == 0.0 {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new("Sweet IME").size(18.5).strong(),
+                                    )
+                                    .truncate(),
+                                );
+                            }
+                        });
                         ui.add_space(sweet_ui::metrics::M);
                         ui.spacing_mut().item_spacing.y = 3.0;
                         let mut active_indicator = None;
