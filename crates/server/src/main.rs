@@ -16,7 +16,7 @@
 //!   {"hiragana": "かんじ", "context": "text before it", "num_candidates": 3}
 //!   -> {"candidates": ["漢字", "感じ", "幹事"]}
 //!
-//!   GET /api/health -> {"status": "ok"}
+//!   GET /api/health -> {"status": "ok", "server": "sweet-server"}
 //!
 //! It is no general HTTP server: a request with an Origin (a page in a
 //! browser: CSRF), or whose Host is not the loopback while it listens there
@@ -45,6 +45,8 @@ const MAX_BODY: usize = 64 << 10;
 const MAX_HEAD: usize = 8 << 10;
 /// How long to receive a request (including idle time), or write a response.
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// The answer to `GET /api/health`.
+const HEALTH: &str = r#"{"status":"ok","server":"sweet-server"}"#;
 /// The most connections served at once.
 const MAX_CONNECTIONS: usize = 16;
 /// How long, and how much, the rest of a refused request is read before
@@ -441,7 +443,8 @@ fn route(conv: &dyn Convert, method: &str, path: &str, body: &[u8]) -> (u16, Str
             // Not the error of serde: it may quote the request.
             Err(_) => (400, r#"{"error":"not a request of the API"}"#.to_string()),
         },
-        ("GET", "/api/health") => (200, r#"{"status":"ok"}"#.to_string()),
+        // `server` tells this server from others with the same API.
+        ("GET", "/api/health") => (200, HEALTH.to_string()),
         _ => (404, r#"{"error":"not found"}"#.to_string()),
     }
 }
@@ -620,7 +623,7 @@ mod tests {
         assert_eq!(answers[0].1, r#"{"candidates":["候補1","候補2","候補3"]}"#);
         // One by default, as karukan-server.
         assert_eq!(answers[1].1, r#"{"candidates":["候補1"]}"#);
-        assert_eq!(answers[2].1, r#"{"status":"ok"}"#);
+        assert_eq!(answers[2].1, r#"{"status":"ok","server":"sweet-server"}"#);
         // The error does not quote the request.
         assert!(!answers[4].1.contains("bad"), "{}", answers[4].1);
     }

@@ -562,6 +562,12 @@ jobs:
           printf '[Desktop Entry]\nTryExec=%s/bin/sweet-server\n' "$prefix" > "$entry"
           bash "$installer" --prefix "$prefix" --uninstall
           test ! -e "$entry"
+          # The settings app writes the resolved path; a linked prefix still matches it.
+          bash "$installer" --prefix "$prefix"
+          ln -s "$prefix" "$RUNNER_TEMP/linked prefix"
+          printf '[Desktop Entry]\nTryExec=%s/bin/sweet-server\n' "$(realpath "$prefix")" > "$entry"
+          bash "$installer" --prefix "$RUNNER_TEMP/linked prefix/" --uninstall
+          test ! -e "$entry"
           test ! -e "$prefix/bin/sweet-server"
           test ! -e "$prefix/share/ibus/component/sweetime.xml"
           test ! -e "$prefix/libexec/ibus-engine-sweetime"

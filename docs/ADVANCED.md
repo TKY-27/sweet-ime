@@ -66,7 +66,7 @@ IME 以外のプログラム（SKK クライアントなど）から Sweet IME �
 
 Windows・Linux・macOS の配布物には `sweet-server` が同梱されています。設定アプリの **情報 → HTTP サーバーを使う** をオンにすると、次回のログインから `127.0.0.1:3000` で起動します。既定はオフで、オフに戻した場合も次回のログインから反映されます。Linux では XDG 自動起動に対応したデスクトップセッションが必要です。Nix を使う場合は Sweet IME をシステムまたはユーザープロファイルに入れると、パッケージを更新しても自動起動の登録を使い続けられます。
 
-- スイッチがオンのとき、設定画面に `127.0.0.1:3000` で動いているかどうかを表示します。
+- スイッチがオンのとき、設定画面に `127.0.0.1:3000` で動いているかどうかを表示します。karukan-server など別のプログラムがポートを使っているときは、そのことを表示します。
 - 起動時のメッセージ（ポートが使用中など）は、Windows では `%LOCALAPPDATA%\SweetIME\sweet-server.log`、macOS では `~/Library/Application Support/SweetIME/sweet-server.log` に残ります。Linux ではデスクトップセッションのログに出ます。
 - Linux の `install.sh --uninstall` は、そのインストール先のサーバーを起動する自動起動の登録も削除します。macOS でアプリを削除するときは、先にスイッチをオフにするか、`~/Library/LaunchAgents/io.github.sweetime.server.plist` を削除してください。
 
@@ -107,7 +107,7 @@ curl -s -X POST -d '{"hiragana":"かんじ","num_candidates":5}' http://127.0.0.
 # {"candidates":["感じ","漢字","幹事","かんじ","監事"]}
 ```
 - `POST /api/kanji/convert`: `hiragana`（読み、256 文字まで）、`context`（前の文、任意。末尾 256 文字を使います）、`num_candidates`（既定 1、1〜20。karukan-server と同じ）。候補は `sweet-cli eval` と同じく、モデルで並べ替えた最良のものの後に、ラティスの N-best を重複なく続けたものです。karukan-server の `model`・`beam_search_type` は受け取って無視します。
-- `GET /api/health`: `{"status":"ok"}`
+- `GET /api/health`: `{"status":"ok","server":"sweet-server"}`（`server` は karukan-server にない項目です）
 
 ### 制限
 汎用の HTTP サーバーではありません。ブラウザからの DNS リバインディングや CSRF を避けるため、次の要求は拒否します。

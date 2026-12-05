@@ -1,8 +1,9 @@
 //! Per-user login startup for the optional bundled conversion server.
 
-use std::io;
+use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sweet_ui::eframe::egui;
@@ -13,11 +14,24 @@ const ADDRESS: ([u8; 4], u16) = ([127, 0, 0, 1], 3000);
 /// How often the page checks whether the server answers.
 const PROBE_INTERVAL: Duration = Duration::from_secs(3);
 
+/// What answers on the server's address.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Probe {
+    #[default]
+    Unknown,
+    /// The bundled server.
+    Running,
+    /// Another program, such as karukan-server, holds the port.
+    Other,
+    Stopped,
+}
+
 #[derive(Default)]
 pub struct ServerAutostart {
     error: Option<String>,
-    /// When the server was last checked, and whether it accepted a connection.
-    probe: Option<(Instant, bool)>,
+    /// When the last check started; it runs on its own thread.
+    probed_at: Option<Instant>,
+    probe: Arc<Mutex<Probe>>,
 }
 
 impl ServerAutostart {
@@ -50,38 +64,67 @@ impl ServerAutostart {
             ui.label(format!("自動起動の設定を確認できませんでした。{error}"));
         } else if !available {
             ui.label("同梱の sweet-server が見つかりません。");
-        } else if enabled {
-            ui.label(self.status(ui.ctx()));
+        } else if enabled && let Some(status) = self.status(ui.ctx()) {
+            ui.label(status);
         }
     }
 
-    /// Whether something answers on the server's address, checked every
-    /// few seconds while the page is open.
-    fn status(&mut self, ctx: &egui::Context) -> String {
+    /// Whether the server answers on its address, checked every few
+    /// seconds while the page is open.
+    fn status(&mut self, ctx: &egui::Context) -> Option<String> {
         let now = Instant::now();
-        let running = match self.probe {
-            Some((at, running)) if now.duration_since(at) < PROBE_INTERVAL => running,
-            _ => {
-                let address = SocketAddr::from(ADDRESS);
-                let running =
-                    TcpStream::connect_timeout(&address, Duration::from_millis(200)).is_ok();
-                self.probe = Some((now, running));
-                running
+        if self
+            .probed_at
+            .is_none_or(|at| now.duration_since(at) >= PROBE_INTERVAL)
+        {
+            self.probed_at = Some(now);
+            let (result, ctx) = (Arc::clone(&self.probe), ctx.clone());
+            std::thread::spawn(move || {
+                let probe = probe(SocketAddr::from(ADDRESS));
+                *result.lock().unwrap_or_else(|e| e.into_inner()) = probe;
+                ctx.request_repaint();
+            });
+        }
+        ctx.request_repaint_after(PROBE_INTERVAL);
+        let probe = *self.probe.lock().unwrap_or_else(|e| e.into_inner());
+        let mut text = match probe {
+            Probe::Unknown => return None,
+            Probe::Running => return Some("127.0.0.1:3000 で動いています。".into()),
+            Probe::Other => {
+                "127.0.0.1:3000 を別のプログラムが使っているため、起動できません。".to_string()
+            }
+            Probe::Stopped => {
+                "今は動いていません。オンにしたあとは、次回のログインから起動します。".to_string()
             }
         };
-        ctx.request_repaint_after(PROBE_INTERVAL);
-        if running {
-            return "127.0.0.1:3000 で動いています。".into();
-        }
-        let mut text =
-            "今は動いていません。オンにしたあとは、次回のログインから起動します。".to_string();
         if let Some(log) = log_file() {
             text.push_str(&format!(
                 "起動しないときは {} を確認してください。",
                 log.display()
             ));
         }
-        text
+        Some(text)
+    }
+}
+
+/// Asks the address for the server's health, which names the server.
+fn probe(address: SocketAddr) -> Probe {
+    let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_millis(200)) else {
+        return Probe::Stopped;
+    };
+    let timeout = Some(Duration::from_secs(1));
+    let _ = stream.set_read_timeout(timeout);
+    let _ = stream.set_write_timeout(timeout);
+    let request = b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    let mut answer = Vec::new();
+    if stream.write_all(request).is_ok() {
+        // A timeout keeps what was read.
+        let _ = stream.take(4096).read_to_end(&mut answer);
+    }
+    if String::from_utf8_lossy(&answer).contains(r#""server":"sweet-server""#) {
+        Probe::Running
+    } else {
+        Probe::Other
     }
 }
 
@@ -265,4 +308,40 @@ fn registration(server: &Path) -> io::Result<String> {
 </plist>
 "#
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    /// Answers one connection with `body` after reading its request.
+    fn answer_once(body: &'static str) -> SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 1024];
+            let _ = stream.read(&mut request);
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+        });
+        address
+    }
+
+    #[test]
+    fn tells_the_bundled_server_from_another_on_the_port() {
+        let ours = answer_once(r#"{"status":"ok","server":"sweet-server"}"#);
+        assert!(probe(ours) == Probe::Running);
+        let karukan = answer_once(r#"{"status":"ok"}"#);
+        assert!(probe(karukan) == Probe::Other);
+        let closed = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        assert!(probe(closed) == Probe::Stopped);
+    }
 }

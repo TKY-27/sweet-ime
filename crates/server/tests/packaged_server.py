@@ -38,7 +38,7 @@ def smoke(executable):
             try:
                 client.request("GET", "/api/health")
                 health = client.getresponse()
-                assert health.status == 200 and json.load(health) == {"status": "ok"}
+                assert health.status == 200 and json.load(health) == {"status": "ok", "server": "sweet-server"}
                 body = json.dumps({"hiragana": "かんじ", "num_candidates": 5})
                 client.request("POST", "/api/kanji/convert", body)
                 conversion = client.getresponse()

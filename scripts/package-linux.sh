@@ -236,8 +236,11 @@ if [ "$UNINSTALL" -eq 1 ]; then
         USER_CONFIG="${XDG_CONFIG_HOME:-${HOME:+$HOME/.config}}"
     fi
     SERVER_ENTRY="${USER_CONFIG:+$USER_CONFIG/autostart/sweet-ime-server.desktop}"
+    # The settings app writes the resolved path of the server it ships with.
+    REAL_PREFIX="$(/usr/bin/realpath -m -- "$PREFIX")"
     if [ -n "$SERVER_ENTRY" ] && [ -f "$SERVER_ENTRY" ] &&
-        /bin/grep -qxF "TryExec=${PREFIX}/bin/sweet-server" "$SERVER_ENTRY"; then
+        /bin/grep -qxF -e "TryExec=${REAL_PREFIX}/bin/sweet-server" \
+            -e "TryExec=${PREFIX}/bin/sweet-server" "$SERVER_ENTRY"; then
         /usr/bin/rm -f "$SERVER_ENTRY"
     fi
     echo "Sweet IME uninstalled from ${PREFIX} (addon dir: ${ADDON_DIR})."
