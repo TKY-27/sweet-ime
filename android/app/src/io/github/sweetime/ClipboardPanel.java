@@ -469,7 +469,7 @@ final class ClipboardPanel extends ScrollView {
             shape.setColor(theme.specialKey);
             chip.setBackground(shape);
             chip.setPadding(dp(8), 0, dp(12), 0);
-            chip.setMinimumHeight(dp(36));
+            chip.setMinimumHeight(dp(48));
             chip.addView(linkIcon(), new LinearLayout.LayoutParams(dp(20), dp(20)));
             TextView label = label(Links.label(link), 14, theme.text);
             label.setSingleLine(true);
