@@ -19,6 +19,7 @@ mod markdown;
 mod neural_page;
 mod reports_page;
 mod romaji_page;
+mod server_autostart;
 #[cfg(windows)]
 mod single_instance;
 #[cfg(not(target_os = "macos"))]
@@ -48,6 +49,13 @@ const WINDOW_TITLE: &str = "Sweet IME";
 const WINDOW_TITLE: &str = "Sweet IME の設定";
 
 fn main() -> eframe::Result<()> {
+    #[cfg(windows)]
+    if std::env::args().any(|a| a == "--sign-in") {
+        if let Err(error) = server_autostart::start_at_sign_in() {
+            eprintln!("sweet-server: {error}");
+        }
+        return update_ui::check_at_sign_in();
+    }
     #[cfg(not(target_os = "macos"))]
     if std::env::args().any(|a| a == "--check-update") {
         return update_ui::check_at_sign_in();
@@ -250,6 +258,7 @@ struct App {
     dict: dict_page::DictPage,
     reports: reports_page::ReportsSection,
     updater: update::Updater,
+    server_autostart: server_autostart::ServerAutostart,
     wheel: wheel::WheelEase,
     #[cfg(not(any(windows, target_os = "macos")))]
     notify_debug: update_ui::NotifyDebug,
@@ -352,6 +361,7 @@ impl App {
             dict: dict_page::DictPage::new(),
             reports: reports_page::ReportsSection::new(),
             updater,
+            server_autostart: Default::default(),
             wheel: wheel::WheelEase::default(),
             #[cfg(not(any(windows, target_os = "macos")))]
             notify_debug: Default::default(),
@@ -634,40 +644,20 @@ impl eframe::App for App {
                                 },
                             );
                             setting_divider(ui);
-                            setting_row(
-                                ui,
-                                "候補の行間",
-                                "候補ウィンドウの行と行の間隔です（0〜16px）。",
-                                |ui| {
-                                    let mut gap =
-                                        self.opts.candidate_row_gap as f32 / 10.0;
-                                    if sweet_ui::slider(ui, egui::Slider::new(&mut gap, 0.0..=16.0).step_by(0.1).suffix("px")).changed() {
-                                        self.opts.candidate_row_gap = (gap * 10.0).round() as u16;
-                                        display_changed = true;
-                                    }
-                                },
-                            );
-                            setting_divider(ui);
-                            setting_row(
-                                ui,
-                                "候補どうしの区切り線",
-                                "候補と候補の間に線を表示します。行間が 0 のときは線が候補に接します。",
-                                |ui| {
-                                    display_changed |=
-                                        toggle(ui, &mut self.opts.candidate_separator).changed();
-                                },
-                            );
+                            #[cfg(windows)]
+                            let details = "候補の行間と区切り線を調整します。";
                             #[cfg(not(windows))]
-                            {
-                                setting_divider(ui);
+                            let details = "候補の行間、区切り線、角丸、枠線、影を調整します。";
+                            sweet_ui::disclosure_row(ui, "candidate_window_details", "詳細設定", details, |ui| {
                                 setting_row(
                                     ui,
-                                    "候補ウィンドウの角丸",
-                                    "候補ウィンドウの四隅の丸みです（0〜16px）。",
+                                    "候補の行間",
+                                    "候補ウィンドウの行と行の間隔です（0〜16px）。",
                                     |ui| {
-                                        let mut radius = self.opts.candidate_corner_radius;
-                                        if sweet_ui::slider(ui, egui::Slider::new(&mut radius, 0..=16).suffix("px")).changed() {
-                                            self.opts.candidate_corner_radius = radius;
+                                        let mut gap =
+                                            self.opts.candidate_row_gap as f32 / 10.0;
+                                        if sweet_ui::slider(ui, egui::Slider::new(&mut gap, 0.0..=16.0).step_by(0.1).suffix("px")).changed() {
+                                            self.opts.candidate_row_gap = (gap * 10.0).round() as u16;
                                             display_changed = true;
                                         }
                                     },
@@ -675,61 +665,87 @@ impl eframe::App for App {
                                 setting_divider(ui);
                                 setting_row(
                                     ui,
-                                    "選択行の角丸",
-                                    "選択行（ハイライト）の四隅の丸みです（0〜16px）。",
+                                    "候補どうしの区切り線",
+                                    "候補と候補の間に線を表示します。行間が 0 のときは線が候補に接します。",
                                     |ui| {
-                                        let mut radius =
-                                            self.opts.candidate_selection_corner_radius as f32 / 10.0;
-                                        if sweet_ui::slider(ui, egui::Slider::new(&mut radius, 0.0..=16.0).step_by(0.1).suffix("px")).changed() {
-                                            self.opts.candidate_selection_corner_radius = (radius * 10.0).round() as u16;
-                                            display_changed = true;
-                                        }
+                                        display_changed |=
+                                            toggle(ui, &mut self.opts.candidate_separator).changed();
                                     },
                                 );
-                                setting_divider(ui);
-                                setting_row(
-                                    ui,
-                                    "枠線の太さ",
-                                    "候補ウィンドウの枠線の太さです（0.5〜3.0px）。",
-                                    |ui| {
-                                        let mut width = self.opts.candidate_border_width as f32 / 10.0;
-                                        if sweet_ui::slider(ui, egui::Slider::new(&mut width, 0.5..=3.0).step_by(0.1).suffix("px")).changed() {
-                                            self.opts.candidate_border_width = (width * 10.0).round() as u16;
-                                            display_changed = true;
-                                        }
-                                    },
-                                );
-                                setting_divider(ui);
-                                setting_row(
-                                    ui,
-                                    "影の濃さ",
-                                    "候補ウィンドウの影の濃さです。0%で影を消します。",
-                                    |ui| {
-                                        let mut shadow = self.opts.candidate_shadow;
-                                        if sweet_ui::slider(ui, egui::Slider::new(&mut shadow, 0..=200).suffix("%")).changed() {
-                                            self.opts.candidate_shadow = shadow;
-                                            display_changed = true;
-                                        }
-                                    },
-                                );
-                                setting_divider(ui);
-                                setting_row(
-                                    ui,
-                                    "ゲーミングモードの枠線の太さ",
-                                    "ゲーミングモードの虹色の枠線の太さです（0.5〜3.0px）。",
-                                    |ui| {
-                                        let mut width =
-                                            self.opts.candidate_gaming_border_width as f32 / 10.0;
-                                        if sweet_ui::slider(ui, egui::Slider::new(&mut width, 0.5..=3.0).step_by(0.1).suffix("px"))
-                                            .changed()
-                                        {
-                                            self.opts.candidate_gaming_border_width =
-                                                (width * 10.0).round() as u16;
-                                            display_changed = true;
-                                        }
-                                    },
-                                );
-                            }
+                                #[cfg(not(windows))]
+                                {
+                                    setting_divider(ui);
+                                    setting_row(
+                                        ui,
+                                        "候補ウィンドウの角丸",
+                                        "候補ウィンドウの四隅の丸みです（0〜16px）。",
+                                        |ui| {
+                                            let mut radius = self.opts.candidate_corner_radius;
+                                            if sweet_ui::slider(ui, egui::Slider::new(&mut radius, 0..=16).suffix("px")).changed() {
+                                                self.opts.candidate_corner_radius = radius;
+                                                display_changed = true;
+                                            }
+                                        },
+                                    );
+                                    setting_divider(ui);
+                                    setting_row(
+                                        ui,
+                                        "選択行の角丸",
+                                        "選択行（ハイライト）の四隅の丸みです（0〜16px）。",
+                                        |ui| {
+                                            let mut radius =
+                                                self.opts.candidate_selection_corner_radius as f32 / 10.0;
+                                            if sweet_ui::slider(ui, egui::Slider::new(&mut radius, 0.0..=16.0).step_by(0.1).suffix("px")).changed() {
+                                                self.opts.candidate_selection_corner_radius = (radius * 10.0).round() as u16;
+                                                display_changed = true;
+                                            }
+                                        },
+                                    );
+                                    setting_divider(ui);
+                                    setting_row(
+                                        ui,
+                                        "枠線の太さ",
+                                        "候補ウィンドウの枠線の太さです（0.5〜3.0px）。",
+                                        |ui| {
+                                            let mut width = self.opts.candidate_border_width as f32 / 10.0;
+                                            if sweet_ui::slider(ui, egui::Slider::new(&mut width, 0.5..=3.0).step_by(0.1).suffix("px")).changed() {
+                                                self.opts.candidate_border_width = (width * 10.0).round() as u16;
+                                                display_changed = true;
+                                            }
+                                        },
+                                    );
+                                    setting_divider(ui);
+                                    setting_row(
+                                        ui,
+                                        "影の濃さ",
+                                        "候補ウィンドウの影の濃さです。0%で影を消します。",
+                                        |ui| {
+                                            let mut shadow = self.opts.candidate_shadow;
+                                            if sweet_ui::slider(ui, egui::Slider::new(&mut shadow, 0..=200).suffix("%")).changed() {
+                                                self.opts.candidate_shadow = shadow;
+                                                display_changed = true;
+                                            }
+                                        },
+                                    );
+                                    setting_divider(ui);
+                                    setting_row(
+                                        ui,
+                                        "ゲーミングモードの枠線の太さ",
+                                        "ゲーミングモードの虹色の枠線の太さです（0.5〜3.0px）。",
+                                        |ui| {
+                                            let mut width =
+                                                self.opts.candidate_gaming_border_width as f32 / 10.0;
+                                            if sweet_ui::slider(ui, egui::Slider::new(&mut width, 0.5..=3.0).step_by(0.1).suffix("px"))
+                                                .changed()
+                                            {
+                                                self.opts.candidate_gaming_border_width =
+                                                    (width * 10.0).round() as u16;
+                                                display_changed = true;
+                                            }
+                                        },
+                                    );
+                                }
+                            });
                         });
                         if display_changed {
                             self.save();
@@ -1258,6 +1274,7 @@ impl App {
                 );
             },
         );
+        self.server_autostart.show(ui);
         if update_ui::section(ui, &mut self.updater, &mut self.opts.update_check) {
             self.save();
         }

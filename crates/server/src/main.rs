@@ -5,10 +5,10 @@
 //!
 //!   sweet-server [DICT] [--listen ADDR] [--zenz MODEL]
 //!
-//! DICT is the system dictionary; without it, it is looked up as the
-//! Linux frontend does ($SWEET_IME_DICT, the data directories), then next
-//! to the executable. It listens on 127.0.0.1:3000 (karukan-server's) by
-//! default. The zenz model is MODEL, $SWEET_ZENZ, or the one installed for
+//! DICT is the system dictionary. Without it, the server checks $SWEET_IME_DICT,
+//! the per-user data directory, its bundled dictionary and the system data directories.
+//! It listens on 127.0.0.1:3000 by default. The zenz model is MODEL,
+//! $SWEET_ZENZ, or the one installed for
 //! Sweet IME (paths::zenz_file()); without one it converts with the
 //! dictionary only. Nothing is learned and nothing it is sent is logged.
 //!
@@ -16,7 +16,7 @@
 //!   {"hiragana": "かんじ", "context": "text before it", "num_candidates": 3}
 //!   -> {"candidates": ["漢字", "感じ", "幹事"]}
 //!
-//!   GET /api/health -> {"status": "ok"}
+//!   GET /api/health -> {"status": "ok", "server": "sweet-server"}
 //!
 //! It is no general HTTP server: a request with an Origin (a page in a
 //! browser: CSRF), or whose Host is not the loopback while it listens there
@@ -25,7 +25,7 @@
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -43,9 +43,10 @@ const MAX_CONTEXT: usize = 256;
 /// The largest body and head of a request, in bytes.
 const MAX_BODY: usize = 64 << 10;
 const MAX_HEAD: usize = 8 << 10;
-/// How long a connection may be silent (a request read, an answer
-/// written, a kept connection idle).
+/// How long to receive a request (including idle time), or write a response.
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// The answer to `GET /api/health`.
+const HEALTH: &str = r#"{"status":"ok","server":"sweet-server"}"#;
 /// The most connections served at once.
 const MAX_CONNECTIONS: usize = 16;
 /// How long, and how much, the rest of a refused request is read before
@@ -80,8 +81,8 @@ impl Convert for Converter {
     fn candidates(&self, reading: &str, context: &str, n: usize) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         let best = self.convert_best(reading, &[], context);
-        let more = self.convert(reading, &[], n);
-        for c in best.iter().chain(more.iter()) {
+        let more = std::iter::once_with(|| self.convert(reading, &[], n)).flatten();
+        for c in best.into_iter().chain(more) {
             let s = c.surface();
             if !out.contains(&s) {
                 out.push(s);
@@ -167,8 +168,7 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Where the system dictionary is looked up, first match wins: as the
-/// Linux frontend does, then next to the executable.
+/// Prefer the installed package's dictionary over other system-wide copies.
 fn dictionary_paths() -> Vec<PathBuf> {
     let mut v = Vec::new();
     if let Some(p) = std::env::var_os("SWEET_IME_DICT") {
@@ -177,18 +177,23 @@ fn dictionary_paths() -> Vec<PathBuf> {
     if let Some(d) = sweet_engine::paths::data_dir() {
         v.push(d.join("system.dict"));
     }
-    if cfg!(unix) {
-        let dirs =
-            std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
-        for d in dirs.split(':').filter(|d| !d.is_empty()) {
-            v.push(PathBuf::from(d).join("sweet-ime").join("system.dict"));
-        }
-    }
     if let Some(dir) = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(PathBuf::from))
     {
         v.push(dir.join("system.dict"));
+        #[cfg(target_os = "linux")]
+        v.push(dir.join("../share/sweet-ime/system.dict"));
+        #[cfg(target_os = "macos")]
+        v.push(dir.join("../../../system.dict"));
+    }
+    #[cfg(unix)]
+    {
+        let dirs =
+            std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+        for d in dirs.split(':').filter(|d| !d.is_empty()) {
+            v.push(PathBuf::from(d).join("sweet-ime").join("system.dict"));
+        }
     }
     v
 }
@@ -209,9 +214,8 @@ fn run(listener: TcpListener, server: Arc<Server>) {
             if n >= MAX_CONNECTIONS {
                 let _ = stream.set_write_timeout(Some(TIMEOUT));
                 if respond(&mut stream, 503, r#"{"error":"busy"}"#, true).is_ok() {
-                    let mut r = stream.try_clone();
-                    if let Ok(r) = &mut r {
-                        linger(&stream, r);
+                    if let Ok(input) = stream.try_clone() {
+                        linger(&stream, &mut TimedReader::new(input, LINGER));
                     }
                 }
             } else if let Err(e) = serve(&server, stream) {
@@ -234,33 +238,78 @@ struct Head {
     close: bool,
 }
 
+struct TimedReader {
+    stream: TcpStream,
+    deadline: Instant,
+}
+
+impl TimedReader {
+    fn new(stream: TcpStream, timeout: Duration) -> Self {
+        Self {
+            stream,
+            deadline: Instant::now() + timeout,
+        }
+    }
+
+    fn reset(&mut self, timeout: Duration) {
+        self.deadline = Instant::now() + timeout;
+    }
+}
+
+impl Read for TimedReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        // Windows rounds sub-millisecond socket timeouts down to zero.
+        self.stream
+            .set_read_timeout(Some(remaining.max(Duration::from_millis(1))))?;
+        self.stream.read(buf)
+    }
+}
+
 /// Serves the requests of one connection, kept alive as HTTP/1.1 does,
 /// until it is closed, silent for TIMEOUT, or a request is refused.
 fn serve(server: &Server, stream: TcpStream) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(TIMEOUT))?;
     stream.set_write_timeout(Some(TIMEOUT))?;
     // Each answer is one write: not held back for the ACK of the last one
     // (Nagle), which the client delays when it keeps the connection.
     stream.set_nodelay(true)?;
     let mut out = stream.try_clone()?;
-    let mut r = BufReader::new(stream);
+    let mut r = BufReader::new(TimedReader::new(stream, TIMEOUT));
     loop {
+        r.get_mut().reset(TIMEOUT);
         let (status, error) = match refusal(server, &mut r) {
             Ok(Some(head)) => {
                 let length = head.length.unwrap_or(0);
                 let mut body = vec![0; length];
-                r.read_exact(&mut body)?;
-                let (status, text) = route(server.conv.as_ref(), &head.method, &head.path, &body);
-                respond(&mut out, status, &text, head.close)?;
-                if head.close {
-                    return Ok(());
+                match r.read_exact(&mut body) {
+                    Ok(()) => {
+                        let (status, text) =
+                            route(server.conv.as_ref(), &head.method, &head.path, &body);
+                        respond(&mut out, status, &text, head.close)?;
+                        if head.close {
+                            return Ok(());
+                        }
+                        continue;
+                    }
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                        ) =>
+                    {
+                        (408, "request timed out")
+                    }
+                    Err(e) => return Err(e),
                 }
-                continue;
             }
             Ok(None) => return Ok(()),
             Err(refused) => refused,
         };
         respond(&mut out, status, &format!(r#"{{"error":"{error}"}}"#), true)?;
+        r.get_mut().reset(LINGER);
         linger(&out, &mut r);
         return Ok(());
     }
@@ -297,14 +346,14 @@ fn refusal(server: &Server, r: &mut impl BufRead) -> Result<Option<Head>, (u16, 
 /// and reads what is still sent for a moment, as long as LINGER_BYTES.
 fn linger(stream: &TcpStream, r: &mut impl Read) {
     let _ = stream.shutdown(Shutdown::Write);
-    let _ = stream.set_read_timeout(Some(LINGER));
     let end = Instant::now() + LINGER;
     let mut buf = [0; 4096];
     let mut left = LINGER_BYTES;
     while left > 0 && Instant::now() < end {
-        match r.read(&mut buf) {
+        let len = left.min(buf.len());
+        match r.read(&mut buf[..len]) {
             Ok(0) | Err(_) => break,
-            Ok(n) => left = left.saturating_sub(n),
+            Ok(n) => left -= n,
         }
     }
 }
@@ -394,7 +443,8 @@ fn route(conv: &dyn Convert, method: &str, path: &str, body: &[u8]) -> (u16, Str
             // Not the error of serde: it may quote the request.
             Err(_) => (400, r#"{"error":"not a request of the API"}"#.to_string()),
         },
-        ("GET", "/api/health") => (200, r#"{"status":"ok"}"#.to_string()),
+        // `server` tells this server from others with the same API.
+        ("GET", "/api/health") => (200, HEALTH.to_string()),
         _ => (404, r#"{"error":"not found"}"#.to_string()),
     }
 }
@@ -531,6 +581,23 @@ mod tests {
     }
 
     #[test]
+    fn expired_request_deadline_can_be_reset_for_the_next_request() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = TimedReader::new(stream, Duration::ZERO);
+        client.write_all(b"x").unwrap();
+        let mut byte = [0];
+        assert_eq!(
+            reader.read(&mut byte).unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+        reader.reset(TIMEOUT);
+        reader.read_exact(&mut byte).unwrap();
+        assert_eq!(&byte, b"x");
+    }
+
+    #[test]
     fn serves_the_api_of_karukan_server_on_a_kept_connection() {
         let (_, port) = start(true);
         let answers = ask(
@@ -556,7 +623,7 @@ mod tests {
         assert_eq!(answers[0].1, r#"{"candidates":["候補1","候補2","候補3"]}"#);
         // One by default, as karukan-server.
         assert_eq!(answers[1].1, r#"{"candidates":["候補1"]}"#);
-        assert_eq!(answers[2].1, r#"{"status":"ok"}"#);
+        assert_eq!(answers[2].1, r#"{"status":"ok","server":"sweet-server"}"#);
         // The error does not quote the request.
         assert!(!answers[4].1.contains("bad"), "{}", answers[4].1);
     }
