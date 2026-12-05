@@ -522,7 +522,8 @@ impl eframe::App for App {
                         // 情報 page shows the version.
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 0.0;
-                            if theme.navigation_toggle(ui, compact).clicked() {
+                            let toggle = theme.navigation_toggle(ui, compact);
+                            if toggle.clicked() {
                                 self.compact_nav = !self.compact_nav;
                                 if let Err(e) = sidebar::save_compact(self.compact_nav) {
                                     self.status = Some((
@@ -532,12 +533,7 @@ impl eframe::App for App {
                                 }
                             }
                             if compact == 0.0 {
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new("Sweet IME").size(18.5).strong(),
-                                    )
-                                    .truncate(),
-                                );
+                                nav_title(ui, toggle.rect.height());
                             }
                         });
                         ui.add_space(sweet_ui::metrics::M);
@@ -1021,6 +1017,31 @@ impl eframe::App for App {
 
 /// Gap on each side of the page's scroll bar.
 const SCROLL_GAP: f32 = sweet_ui::metrics::M;
+/// How far the sidebar title sits above the row's center. A Latin title's
+/// line box leaves room below the capitals, so centering the box puts the
+/// letters lower than the menu button's lines.
+const NAV_TITLE_LIFT: f32 = 1.5;
+
+/// The app's name beside the sidebar button, level with its lines.
+fn nav_title(ui: &mut egui::Ui, height: f32) {
+    let galley = egui::WidgetText::from(RichText::new("Sweet IME").size(18.5).strong())
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            ui.available_width(),
+            egui::TextStyle::Body,
+        );
+    let size = egui::vec2(ui.available_width(), height);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, galley.text()));
+    let top = rect.center().y - galley.size().y / 2.0 - NAV_TITLE_LIFT;
+    ui.painter().galley(
+        egui::pos2(rect.left(), top),
+        galley,
+        ui.visuals().text_color(),
+    );
+}
+
 /// The sidebar's width with labels.
 const NAV_WIDTH: f32 = 180.0;
 /// The sidebar's width with icons only: the icon column and the frame's margins.
