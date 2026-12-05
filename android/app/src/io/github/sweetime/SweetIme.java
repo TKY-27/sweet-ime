@@ -251,6 +251,7 @@ public final class SweetIme extends InputMethodService implements KeyboardView.L
         cloudWorker.shutdownNow();
         refineThread.quitSafely();
         if (clipboardPanel != null) clipboardPanel.setInputActive(false, privateField);
+        if (clipChip != null) clipChip.setActive(false, privateField);
         if (ctx != 0) {
             Native.free(ctx);
             ctx = 0;
@@ -406,7 +407,9 @@ public final class SweetIme extends InputMethodService implements KeyboardView.L
         });
         if (clipChip == null) {
             clipChip = new ClipChip(this, new ClipChip.Listener() {
-                @Override public void paste() { pasteSystemClipboard(); }
+                @Override public void paste(String text) {
+                    if (!privateField && !hidingInput && !composing) onText(text);
+                }
                 @Override public void changed() { refreshIdleToolbar(); }
             });
         }
@@ -633,6 +636,7 @@ public final class SweetIme extends InputMethodService implements KeyboardView.L
             Native.setFeedbackField(ctx, feedbackField, fieldInputType);
         }
         if (clipboardPanel != null) clipboardPanel.setInputActive(false, privateField);
+        if (clipChip != null) clipChip.setActive(false, privateField);
         clipboardOpen = false;
         emojiOpen = false;
         fieldNumeric = cls == EditorInfo.TYPE_CLASS_NUMBER || cls == EditorInfo.TYPE_CLASS_PHONE
@@ -1562,7 +1566,7 @@ public final class SweetIme extends InputMethodService implements KeyboardView.L
                         startActivity(i);
                     });
                 }
-                View chip = clipChip == null ? null : clipChip.view(t);
+                View chip = clipChip == null || composing ? null : clipChip.view(t);
                 if (row.getChildCount() != (chip == null ? 1 : 2) || row.getChildAt(0) != settingsGearButton) {
                     row.removeAllViews();
                     detach(settingsGearButton);

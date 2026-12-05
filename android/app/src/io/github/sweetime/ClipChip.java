@@ -21,8 +21,8 @@ import android.widget.TextView;
  */
 final class ClipChip {
     interface Listener {
-        /** Pastes the clipboard. */
-        void paste();
+        /** Pastes the text shown by the chip. */
+        void paste(String text);
         /** The chip appeared, changed or went away. */
         void changed();
     }
@@ -38,7 +38,6 @@ final class ClipChip {
     private final Runnable expire = this::changed;
     private final Icons icons = new Icons();
     private boolean active;
-    private boolean privateField;
     /** The copy last pasted from the chip, which is then no longer offered. */
     private long pastedStamp = -1;
     private LinearLayout view;
@@ -53,7 +52,6 @@ final class ClipChip {
 
     /** Follows the clipboard while an editor shows the keys. */
     void setActive(boolean active, boolean privateField) {
-        this.privateField = privateField;
         boolean watch = active && !privateField && clipboard != null;
         if (watch != this.active) {
             this.active = watch;
@@ -70,7 +68,7 @@ final class ClipChip {
 
     /** The recent copy's text and when it was copied, or null. */
     private ClipData recent() {
-        if (!active || privateField) return null;
+        if (!active) return null;
         try {
             ClipData clip = clipboard.getPrimaryClip();
             if (clip == null || clip.getItemCount() == 0) return null;
@@ -85,8 +83,6 @@ final class ClipChip {
             if (stamp <= 0 || stamp == pastedStamp || age < 0 || age >= SHOW_MS) return null;
             CharSequence text = clip.getItemAt(0).getText();
             if (text == null || text.toString().trim().isEmpty()) return null;
-            // Take the chip away when the copy is no longer recent.
-            main.postDelayed(expire, SHOW_MS - age + 100);
             return clip;
         } catch (SecurityException e) {
             return null;
@@ -100,18 +96,24 @@ final class ClipChip {
         if (clip == null) return null;
         if (view == null) create();
         long stamp = clip.getDescription().getTimestamp();
-        String text = clip.getItemAt(0).getText().toString().trim().replaceAll("\\s+", " ");
-        label.setText(text);
+        String text = clip.getItemAt(0).getText().toString();
+        String preview = text.trim().replaceAll("\\s+", " ");
+        main.postDelayed(expire, Math.max(0, SHOW_MS - (System.currentTimeMillis() - stamp)));
+        label.setText(preview);
         label.setTextColor(theme.text);
         iconColor = theme.subText;
         GradientDrawable shape = new GradientDrawable();
         shape.setCornerRadius(dp(18));
         shape.setColor(theme.key);
         view.setBackground(shape);
-        view.setContentDescription("クリップボードから貼り付け: " + text);
+        view.setContentDescription("クリップボードから貼り付け: " + preview);
         view.setOnClickListener(v -> {
-            pastedStamp = stamp;
-            listener.paste();
+            ClipData current = recent();
+            if (current != null && current.getDescription().getTimestamp() == stamp
+                    && TextUtils.equals(current.getItemAt(0).getText(), text)) {
+                pastedStamp = stamp;
+                listener.paste(text);
+            }
             changed();
         });
         view.invalidate();
