@@ -234,15 +234,21 @@ pub(super) fn apply_with_backdrop(
 
 impl Appearance {
     /// Draws a sidebar navigation row with an inline vector icon and subtle hover pill.
+    /// `compact` runs from 0 (wide) to 1 (icons only) as the sidebar narrows: a
+    /// compact row shows a larger icon alone and names the page in a tooltip.
     pub fn navigation_item(
         &self,
         ui: &mut Ui,
         icon: NavIcon,
         label: &str,
         selected: bool,
+        compact: f32,
     ) -> egui::Response {
-        let desired = Vec2::new(ui.available_width(), 34.0);
+        let desired = Vec2::new(ui.available_width(), NAV_ROW_HEIGHT);
         let (rect, response) = ui.allocate_exact_size(desired, egui::Sense::click());
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, label)
+        });
         let fill = if selected {
             self.selected
         } else if response.hovered() {
@@ -274,9 +280,10 @@ impl Appearance {
         };
         paint_nav_icon(
             ui.painter(),
-            pos2(rect.left() + 21.0, rect.center().y),
+            pos2(rect.left() + NAV_ICON_COLUMN / 2.0, rect.center().y),
             icon,
             icon_color,
+            nav_icon_scale(compact),
         );
 
         let text_color = if selected {
@@ -284,12 +291,57 @@ impl Appearance {
         } else {
             visuals.text_color()
         };
+        if compact > 0.0 {
+            return response.on_hover_text(label);
+        }
         let galley =
             ui.painter()
                 .layout_no_wrap(label.to_owned(), FontId::proportional(15.0), text_color);
         let text_pos = pos2(rect.left() + 35.0, rect.center().y - galley.size().y * 0.5);
-        ui.painter().galley(text_pos, galley, text_color);
+        // While the sidebar narrows, the label stays inside its row.
+        ui.painter()
+            .with_clip_rect(rect.intersect(ui.clip_rect()))
+            .galley(text_pos, galley, text_color);
         response
+    }
+
+    /// The button above the navigation that shows or hides its labels:
+    /// three lines in the icon column, with the rows' hover pill.
+    pub fn navigation_toggle(&self, ui: &mut Ui, compact: f32) -> egui::Response {
+        let desired = Vec2::new(NAV_ICON_COLUMN, NAV_ROW_HEIGHT);
+        let (rect, response) = ui.allocate_exact_size(desired, egui::Sense::click());
+        let label = if compact >= 0.5 {
+            "サイドバーを広げる"
+        } else {
+            "サイドバーを狭くする"
+        };
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+        if response.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(sweet_ui::metrics::RADIUS_CONTROL),
+                self.hover_fill,
+            );
+        }
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                rect.shrink(1.0),
+                CornerRadius::same(sweet_ui::metrics::RADIUS_CONTROL),
+                egui::Stroke::new(2.0, self.accent),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let color = ui.visuals().weak_text_color();
+        let center = pos2(rect.left() + NAV_ICON_COLUMN / 2.0, rect.center().y);
+        let scale = nav_icon_scale(compact);
+        for dy in [-4.5, 0.0, 4.5] {
+            ui.painter().hline(
+                (center.x - 7.0 * scale)..=(center.x + 7.0 * scale),
+                center.y + dy * scale,
+                Stroke::new(1.35 * scale.sqrt(), color),
+            );
+        }
+        response.on_hover_text(label)
     }
 
     /// Paints the active sidebar accent bar, sliding smoothly between pages along Y.
@@ -315,33 +367,54 @@ impl Appearance {
     }
 }
 
-fn paint_nav_icon(painter: &egui::Painter, center: Pos2, icon: NavIcon, color: Color32) {
-    let pt = |dx: f32, dy: f32| pos2(center.x + dx, center.y + dy);
+/// Height of a sidebar row.
+const NAV_ROW_HEIGHT: f32 = 34.0;
+/// Width of the column the navigation icons are centered in.
+pub const NAV_ICON_COLUMN: f32 = 42.0;
+/// How much larger the icons are when the sidebar shows only them.
+const NAV_COMPACT_ICON_SCALE: f32 = 1.35;
+
+fn nav_icon_scale(compact: f32) -> f32 {
+    egui::lerp(1.0..=NAV_COMPACT_ICON_SCALE, compact)
+}
+
+/// Paints `icon` at `scale` times its size around `center`.
+fn paint_nav_icon(
+    painter: &egui::Painter,
+    center: Pos2,
+    icon: NavIcon,
+    color: Color32,
+    scale: f32,
+) {
+    let pt = |dx: f32, dy: f32| pos2(center.x + dx * scale, center.y + dy * scale);
+    let r = |radius: f32| radius * scale;
+    let corner = |radius: f32| CornerRadius::same((radius * scale).round() as u8);
     let rect =
         |x0: f32, y0: f32, x1: f32, y1: f32| egui::Rect::from_min_max(pt(x0, y0), pt(x1, y1));
-    let stroke = Stroke::new(1.35, color);
+    let stroke = Stroke::new(1.35 * scale.sqrt(), color);
 
     match icon {
         NavIcon::Input => {
             painter.rect_stroke(
                 rect(-6.0, -4.0, 6.0, 4.0),
-                CornerRadius::same(2),
+                corner(2.0),
                 stroke,
                 egui::StrokeKind::Middle,
             );
             for dx in [-3.2, 0.0, 3.2] {
-                painter.circle_filled(pt(dx, -1.4), 0.7, color);
+                painter.circle_filled(pt(dx, -1.4), r(0.7), color);
             }
             painter.line_segment([pt(-3.2, 1.8), pt(3.2, 1.8)], stroke);
         }
         NavIcon::Keys => {
-            painter.circle_stroke(pt(-2.8, 0.0), 2.4, stroke);
+            painter.circle_stroke(pt(-2.8, 0.0), r(2.4), stroke);
             painter.line_segment([pt(-0.4, 0.0), pt(5.8, 0.0)], stroke);
             painter.line_segment([pt(3.3, 0.0), pt(3.3, 2.2)], stroke);
             painter.line_segment([pt(5.2, 0.0), pt(5.2, 1.8)], stroke);
         }
         NavIcon::Romaji => {
-            let galley = painter.layout_no_wrap("あ".to_owned(), FontId::proportional(14.0), color);
+            let galley =
+                painter.layout_no_wrap("あ".to_owned(), FontId::proportional(14.0 * scale), color);
             painter.galley(
                 pos2(
                     center.x - galley.size().x * 0.5,
@@ -356,7 +429,7 @@ fn paint_nav_icon(painter: &egui::Painter, center: Pos2, icon: NavIcon, color: C
                 for dy in [-5.3, 0.9] {
                     painter.rect_stroke(
                         rect(dx, dy, dx + 4.4, dy + 4.4),
-                        CornerRadius::same(1),
+                        corner(1.0),
                         stroke,
                         egui::StrokeKind::Middle,
                     );
@@ -364,11 +437,11 @@ fn paint_nav_icon(painter: &egui::Painter, center: Pos2, icon: NavIcon, color: C
             }
         }
         NavIcon::Theme => {
-            painter.circle_stroke(center, 5.5, stroke);
-            painter.circle_filled(pt(-2.0, -1.8), 0.9, color);
-            painter.circle_filled(pt(2.0, -1.8), 0.9, color);
-            painter.circle_filled(pt(-2.1, 1.8), 0.9, color);
-            painter.circle_stroke(pt(2.0, 2.0), 1.1, stroke);
+            painter.circle_stroke(center, r(5.5), stroke);
+            painter.circle_filled(pt(-2.0, -1.8), r(0.9), color);
+            painter.circle_filled(pt(2.0, -1.8), r(0.9), color);
+            painter.circle_filled(pt(-2.1, 1.8), r(0.9), color);
+            painter.circle_stroke(pt(2.0, 2.0), r(1.1), stroke);
         }
         NavIcon::Neural => {
             let star = [
@@ -384,7 +457,7 @@ fn paint_nav_icon(painter: &egui::Painter, center: Pos2, icon: NavIcon, color: C
             ]
             .to_vec();
             painter.add(Shape::line(star, stroke));
-            painter.circle_filled(pt(4.3, -4.0), 0.85, color);
+            painter.circle_filled(pt(4.3, -4.0), r(0.85), color);
         }
         NavIcon::Learning => {
             let left = [
@@ -409,7 +482,7 @@ fn paint_nav_icon(painter: &egui::Painter, center: Pos2, icon: NavIcon, color: C
         NavIcon::Dictionary => {
             painter.rect_stroke(
                 rect(-4.6, -5.3, 4.6, 5.3),
-                CornerRadius::same(2),
+                corner(2.0),
                 stroke,
                 egui::StrokeKind::Middle,
             );
@@ -417,8 +490,8 @@ fn paint_nav_icon(painter: &egui::Painter, center: Pos2, icon: NavIcon, color: C
             painter.line_segment([pt(-2.1, -1.8), pt(2.4, -1.8)], stroke);
         }
         NavIcon::About => {
-            painter.circle_stroke(center, 5.5, stroke);
-            painter.circle_filled(pt(0.0, -2.5), 0.8, color);
+            painter.circle_stroke(center, r(5.5), stroke);
+            painter.circle_filled(pt(0.0, -2.5), r(0.8), color);
             painter.line_segment([pt(0.0, -0.6), pt(0.0, 3.0)], stroke);
         }
     }
@@ -688,7 +761,7 @@ mod tests {
                                         },
                                     );
                                 });
-                            let item = app.navigation_item(ui, NavIcon::Input, "入力", false);
+                            let item = app.navigation_item(ui, NavIcon::Input, "入力", false, 0.0);
                             item_left = item.rect.left();
                             item_right = item.rect.right();
                         });

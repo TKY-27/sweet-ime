@@ -20,6 +20,7 @@ mod neural_page;
 mod reports_page;
 mod romaji_page;
 mod server_autostart;
+mod sidebar;
 #[cfg(windows)]
 mod single_instance;
 #[cfg(not(target_os = "macos"))]
@@ -259,6 +260,8 @@ struct App {
     reports: reports_page::ReportsSection,
     updater: update::Updater,
     server_autostart: server_autostart::ServerAutostart,
+    /// The sidebar shows only icons.
+    compact_nav: bool,
     wheel: wheel::WheelEase,
     #[cfg(not(any(windows, target_os = "macos")))]
     notify_debug: update_ui::NotifyDebug,
@@ -362,6 +365,7 @@ impl App {
             reports: reports_page::ReportsSection::new(),
             updater,
             server_autostart: Default::default(),
+            compact_nav: sidebar::load_compact(),
             wheel: wheel::WheelEase::default(),
             #[cfg(not(any(windows, target_os = "macos")))]
             notify_debug: Default::default(),
@@ -494,32 +498,34 @@ impl eframe::App for App {
         let nav_frame = egui::Frame::new()
             .fill(theme.sidebar_fill)
             .inner_margin(sweet_ui::margin(sweet_ui::metrics::M, sweet_ui::metrics::L));
+        // The sidebar narrows to its icon column, and widens back, over the
+        // app's animation time.
+        let compact = ui.ctx().animate_bool_with_time(
+            egui::Id::unique("nav_compact"),
+            self.compact_nav,
+            ui.style().animation_time,
+        );
+        let nav_width = egui::lerp(NAV_WIDTH..=NAV_COMPACT_WIDTH, compact);
         let nav_resp = egui::Panel::left("nav")
             .resizable(false)
-            .exact_size(180.0)
+            .exact_size(nav_width)
             .frame(nav_frame)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("nav_scroll")
                     .auto_shrink(false)
                     .show(ui, |ui| {
-                        egui::Frame::new()
-                            .inner_margin(egui::Margin {
-                                left: 6,
-                                right: 2,
-                                top: 4,
-                                bottom: 2,
-                            })
-                            .show(ui, |ui| {
-                                ui.spacing_mut().interact_size.y = 0.0;
-                                // A long pre-release version wraps below the title
-                                // instead of widening the whole navigation column.
-                                sweet_ui::title_with_chips(
-                                    ui,
-                                    RichText::new("Sweet IME").size(18.5).strong(),
-                                    |row| row.pill(concat!("v", env!("CARGO_PKG_VERSION")), false),
-                                );
-                            });
+                        // The window's title names the app, and the 情報 page
+                        // shows the version, so the sidebar starts with its button.
+                        if theme.navigation_toggle(ui, compact).clicked() {
+                            self.compact_nav = !self.compact_nav;
+                            if let Err(e) = sidebar::save_compact(self.compact_nav) {
+                                self.status = Some((
+                                    format!("サイドバーの状態を保存できませんでした: {e}"),
+                                    false,
+                                ));
+                            }
+                        }
                         ui.add_space(sweet_ui::metrics::M);
                         ui.spacing_mut().item_spacing.y = 3.0;
                         let mut active_indicator = None;
@@ -534,7 +540,8 @@ impl eframe::App for App {
                                 ui.add_space(sweet_ui::metrics::S);
                             }
                             let selected = self.page == p;
-                            let item = theme.navigation_item(ui, p.icon(), p.label(), selected);
+                            let item =
+                                theme.navigation_item(ui, p.icon(), p.label(), selected, compact);
                             if selected {
                                 active_indicator = Some((item.rect.left(), item.rect.center().y));
                             }
@@ -1000,6 +1007,10 @@ impl eframe::App for App {
 
 /// Gap on each side of the page's scroll bar.
 const SCROLL_GAP: f32 = sweet_ui::metrics::M;
+/// The sidebar's width with labels.
+const NAV_WIDTH: f32 = 180.0;
+/// The sidebar's width with icons only: the icon column and the frame's margins.
+const NAV_COMPACT_WIDTH: f32 = appearance::NAV_ICON_COLUMN + 2.0 * sweet_ui::metrics::M;
 /// Pages wider than this look sparse in a maximized window.
 const MAX_PAGE_WIDTH: f32 = 920.0;
 
