@@ -306,18 +306,25 @@ impl Appearance {
         } else {
             visuals.text_color()
         };
-        if compact > 0.0 {
-            return response.on_hover_text(label);
-        }
-        let galley =
+        // The label fades out as the sidebar narrows, cut off at the row's edge.
+        let shown = 1.0 - compact;
+        if shown > 0.0 {
+            let text_color = text_color.gamma_multiply(shown);
+            let galley = ui.painter().layout_no_wrap(
+                label.to_owned(),
+                FontId::proportional(15.0),
+                text_color,
+            );
+            let text_pos = pos2(rect.left() + 40.0, rect.center().y - galley.size().y * 0.5);
             ui.painter()
-                .layout_no_wrap(label.to_owned(), FontId::proportional(15.0), text_color);
-        let text_pos = pos2(rect.left() + 40.0, rect.center().y - galley.size().y * 0.5);
-        // While the sidebar narrows, the label stays inside its row.
-        ui.painter()
-            .with_clip_rect(rect.intersect(ui.clip_rect()))
-            .galley(text_pos, galley, text_color);
-        response
+                .with_clip_rect(rect.intersect(ui.clip_rect()))
+                .galley(text_pos, galley, text_color);
+        }
+        if compact >= 0.5 {
+            response.on_hover_text(label)
+        } else {
+            response
+        }
     }
 
     /// The button above the navigation that shows or hides its labels:
@@ -629,65 +636,64 @@ mod tests {
     }
 
     #[test]
-    fn nav_rows_keep_the_sidebar_right_margin() {
-        let ctx = egui::Context::default();
-        install_icon_font(&ctx);
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(800.0, 600.0),
-            )),
-            ..Default::default()
-        };
-        let mut item_right = 0.0;
-        let mut item_left = 0.0;
-        let mut panel_left = 0.0;
-        let mut panel_right = 0.0;
-        let mut output = ctx.run_ui(input, |ui| {
-            let app =
-                apply_with_backdrop(ui, Theme::Dark, &UserTheme::default(), BackdropMode::Opaque);
-            let frame = egui::Frame::new()
-                .fill(app.sidebar_fill)
-                .inner_margin(sweet_ui::margin(sweet_ui::metrics::M, sweet_ui::metrics::L));
-            let panel = egui::Panel::left("nav_test")
-                .resizable(false)
-                .exact_size(180.0)
-                .frame(frame)
-                .show(ui, |ui| {
-                    egui::ScrollArea::vertical()
-                        .id_salt("nav_test_scroll")
-                        .auto_shrink(false)
-                        .show(ui, |ui| {
-                            egui::Frame::new()
-                                .inner_margin(egui::Margin {
-                                    left: 6,
-                                    right: 2,
-                                    top: 4,
-                                    bottom: 2,
-                                })
-                                .show(ui, |ui| {
-                                    ui.spacing_mut().interact_size.y = 0.0;
-                                    sweet_ui::title_with_chips(
-                                        ui,
-                                        egui::RichText::new("Sweet IME").size(18.5).strong(),
-                                        |row| {
-                                            row.pill(concat!("v", env!("CARGO_PKG_VERSION")), false)
-                                        },
-                                    );
+    fn nav_rows_keep_the_sidebar_margins_in_both_widths() {
+        for (width, compact) in [(crate::NAV_WIDTH, 0.0), (crate::NAV_COMPACT_WIDTH, 1.0)] {
+            let ctx = egui::Context::default();
+            install_icon_font(&ctx);
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                ..Default::default()
+            };
+            let mut rows = Vec::new();
+            let mut panel_rect = egui::Rect::NOTHING;
+            let mut output = ctx.run_ui(input, |ui| {
+                let app = apply_with_backdrop(
+                    ui,
+                    Theme::Dark,
+                    &UserTheme::default(),
+                    BackdropMode::Opaque,
+                );
+                // The same frame, header and rows as the app's sidebar.
+                let frame = egui::Frame::new()
+                    .fill(app.sidebar_fill)
+                    .inner_margin(sweet_ui::margin(sweet_ui::metrics::M, sweet_ui::metrics::L));
+                let panel = egui::Panel::left("nav_test")
+                    .resizable(false)
+                    .exact_size(width)
+                    .frame(frame)
+                    .show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("nav_test_scroll")
+                            .auto_shrink(false)
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    rows.push(app.navigation_toggle(ui, compact).rect);
                                 });
-                            let item = app.navigation_item(ui, NavIcon::Input, "入力", false, 0.0);
-                            item_left = item.rect.left();
-                            item_right = item.rect.right();
-                        });
-                });
-            panel_left = panel.response.rect.left();
-            panel_right = panel.response.rect.right();
-        });
-        output.textures_delta.clear();
-        assert!(
-            item_right <= panel_right - sweet_ui::metrics::M + 0.5,
-            "the navigation row must keep the right margin: item {item_left}..{item_right}, panel {panel_left}..{panel_right}"
-        );
+                                let item =
+                                    app.navigation_item(ui, NavIcon::Input, "入力", false, compact);
+                                rows.push(item.rect);
+                            });
+                    });
+                panel_rect = panel.response.rect;
+            });
+            output.textures_delta.clear();
+            let margin = sweet_ui::metrics::M;
+            for row in &rows {
+                assert!(
+                    row.left() >= panel_rect.left() + margin - 0.5
+                        && row.right() <= panel_rect.right() - margin + 0.5,
+                    "a sidebar {width} wide must keep its margins: row {row:?}, panel {panel_rect:?}"
+                );
+            }
+            if compact == 1.0 {
+                // Icons only: each row is the icon column.
+                let item = rows[1];
+                assert!((item.width() - NAV_ICON_COLUMN).abs() < 0.5, "{item:?}");
+            }
+        }
     }
 
     #[test]

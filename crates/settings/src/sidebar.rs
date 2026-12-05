@@ -20,7 +20,7 @@ fn parse(text: &str) -> bool {
 /// True when the sidebar was last left showing only icons.
 pub fn load_compact() -> bool {
     file()
-        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|path| sweet_engine::user_file::read(&path).ok())
         .is_some_and(|text| parse(&text))
 }
 

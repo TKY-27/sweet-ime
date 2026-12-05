@@ -532,8 +532,8 @@ impl eframe::App for App {
                                     ));
                                 }
                             }
-                            if compact == 0.0 {
-                                nav_title(ui, toggle.rect.height());
+                            if compact < 1.0 {
+                                nav_title(ui, toggle.rect.height(), 1.0 - compact);
                             }
                         });
                         ui.add_space(sweet_ui::metrics::M);
@@ -1022,24 +1022,22 @@ const SCROLL_GAP: f32 = sweet_ui::metrics::M;
 /// letters lower than the menu button's lines.
 const NAV_TITLE_LIFT: f32 = 1.5;
 
-/// The app's name beside the sidebar button, level with its lines.
-fn nav_title(ui: &mut egui::Ui, height: f32) {
-    let galley = egui::WidgetText::from(RichText::new("Sweet IME").size(18.5).strong())
-        .into_galley(
-            ui,
-            Some(egui::TextWrapMode::Truncate),
-            ui.available_width(),
-            egui::TextStyle::Body,
-        );
-    let size = egui::vec2(ui.available_width(), height);
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, galley.text()));
-    let top = rect.center().y - galley.size().y / 2.0 - NAV_TITLE_LIFT;
-    ui.painter().galley(
-        egui::pos2(rect.left(), top),
-        galley,
-        ui.visuals().text_color(),
+/// The app's name beside the sidebar button, level with its lines. It fades
+/// with `shown` and is cut off at the sidebar's edge while the sidebar narrows.
+fn nav_title(ui: &mut egui::Ui, height: f32, shown: f32) {
+    let color = ui.visuals().strong_text_color().gamma_multiply(shown);
+    let galley = ui.painter().layout_no_wrap(
+        "Sweet IME".to_owned(),
+        egui::FontId::proportional(18.5),
+        color,
     );
+    let size = egui::vec2(ui.available_width().max(0.0), height);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "Sweet IME"));
+    let top = rect.center().y - galley.size().y / 2.0 - NAV_TITLE_LIFT;
+    ui.painter()
+        .with_clip_rect(rect.intersect(ui.clip_rect()))
+        .galley(egui::pos2(rect.left(), top), galley, color);
 }
 
 /// The sidebar's width with labels.

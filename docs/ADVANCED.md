@@ -126,6 +126,7 @@ curl -s -X POST -d '{"hiragana":"かんじ","num_candidates":5}' http://127.0.0.
 | `romaji.tsv` | ローマ字テーブル（Mozc 形式） | ローマ字テーブル | ローマ字テーブル |
 | `user_theme.txt` | 現在のユーザーテーマ | 現在のユーザーテーマ | — |
 | `user_themes.txt` | 名前付き保存ユーザーテーマ | 名前付き保存ユーザーテーマ | — |
+| `settings-app.txt` | 設定アプリのサイドバーの幅（`sidebar = compact` でアイコンだけ、`full` で広い表示） | 同じ | 同じ |
 | `history.tsv` | 学習履歴 | 学習履歴 | 学習履歴 |
 | `user_dict.tsv` | ユーザー辞書（Mozc / MS IME 形式インポート対応） | ユーザー辞書 | ユーザー辞書 |
 | `reports.tsv` | 誤変換レポート | 誤変換レポート | 誤変換レポート |
