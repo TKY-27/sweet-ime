@@ -89,7 +89,7 @@ stdenv.mkDerivation (finalAttrs: {
   cmakeFlags = [
     (lib.cmakeFeature "SWEET_DATADIR" "${placeholder "out"}/share/sweet-ime")
     (lib.cmakeFeature "SWEET_SETTINGS" "${placeholder "out"}/bin/sweet-settings")
-    (lib.cmakeFeature "SWEET_EXTRA_CARGO_PACKAGES" "sweet-dictc;sweet-settings;sweet-zenz")
+    (lib.cmakeFeature "SWEET_EXTRA_CARGO_PACKAGES" "sweet-dictc;sweet-settings;sweet-zenz;sweet-server")
   ];
 
   # One cargo target directory for the addon (built by CMake) and the tools.
@@ -123,6 +123,7 @@ stdenv.mkDerivation (finalAttrs: {
     install -Dm755 "$CARGO_TARGET_DIR/release/sweet-settings" "$out/bin/sweet-settings"
     "$out/bin/sweet-settings" --write-fcitx-themes "$out/share/fcitx5/themes"
     install -Dm755 "$CARGO_TARGET_DIR/release/sweet-zenz-pack" "$out/bin/sweet-zenz-pack"
+    install -Dm755 "$CARGO_TARGET_DIR/release/sweet-server" "$out/bin/sweet-server"
     install -Dm644 ../crates/settings/sweet-settings.desktop "$out/share/applications/sweet-settings.desktop"
     substituteInPlace "$out/share/applications/sweet-settings.desktop" \
       --replace-fail "Exec=sweet-settings" "Exec=$out/bin/sweet-settings"
@@ -132,6 +133,7 @@ stdenv.mkDerivation (finalAttrs: {
     install -Dm644 ../assets/licenses/sudachidict.txt "$out/share/sweet-ime/licenses/sudachidict.txt"
     install -Dm644 ../assets/licenses/gemoji.txt "$out/share/sweet-ime/licenses/gemoji.txt"
     install -Dm644 ../assets/licenses/emoji-data.txt "$out/share/sweet-ime/licenses/emoji-data.txt"
+    install -Dm644 ../assets/licenses/lucide.txt "$out/share/sweet-ime/licenses/lucide.txt"
     install -Dm644 ../assets/licenses/wayland-protocols.txt "$out/share/sweet-ime/licenses/wayland-protocols.txt"
     install -Dm644 ${mozc}/src/data/dictionary_oss/README.txt "$out/share/sweet-ime/licenses/dictionary-oss.txt"
     wrapProgram "$out/bin/sweet-settings" \

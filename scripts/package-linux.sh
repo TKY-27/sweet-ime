@@ -87,9 +87,10 @@ cp -a "$PKG_ROOT/${PREFIX#/}/." "$PKG_ROOT/files/"
 rm -rf "$PKG_ROOT/usr"
 
 # Build settings app and zenz packer.
-cargo build --release --locked --bin sweet-settings --bin sweet-zenz-pack
+cargo build --release --locked --bin sweet-settings --bin sweet-zenz-pack --bin sweet-server
 install -Dm755 "$CARGO_TARGET_DIR/release/sweet-settings" "$PKG_ROOT/files/bin/sweet-settings"
 install -Dm755 "$CARGO_TARGET_DIR/release/sweet-zenz-pack" "$PKG_ROOT/files/bin/sweet-zenz-pack"
+install -Dm755 "$CARGO_TARGET_DIR/release/sweet-server" "$PKG_ROOT/files/bin/sweet-server"
 
 # Dictionary, fcitx5 themes, desktop entry, helper script, licenses.
 install -Dm644 data/system.dict "$PKG_ROOT/files/share/sweet-ime/system.dict"
@@ -101,6 +102,7 @@ install -Dm644 assets/licenses/english-words.txt "$PKG_ROOT/files/share/sweet-im
 install -Dm644 assets/licenses/sudachidict.txt "$PKG_ROOT/files/share/sweet-ime/licenses/sudachidict.txt"
 install -Dm644 assets/licenses/gemoji.txt "$PKG_ROOT/files/share/sweet-ime/licenses/gemoji.txt"
 install -Dm644 assets/licenses/emoji-data.txt "$PKG_ROOT/files/share/sweet-ime/licenses/emoji-data.txt"
+install -Dm644 assets/licenses/lucide.txt "$PKG_ROOT/files/share/sweet-ime/licenses/lucide.txt"
 install -Dm644 assets/licenses/wayland-protocols.txt "$PKG_ROOT/files/share/sweet-ime/licenses/wayland-protocols.txt"
 if [ -f third_party/mozc-data/src/data/dictionary_oss/README.txt ]; then
     install -Dm644 third_party/mozc-data/src/data/dictionary_oss/README.txt \
@@ -117,6 +119,7 @@ strip --strip-debug \
     "$PKG_ROOT"/files/lib/fcitx5/*.so \
     "$PKG_ROOT/files/libexec/ibus-engine-sweetime" \
     "$PKG_ROOT/files/bin/sweet-settings" \
+    "$PKG_ROOT/files/bin/sweet-server" \
     "$PKG_ROOT/files/bin/sweet-zenz-pack"
 
 # Resolve the dictionary and settings app relative to the installed engine,
@@ -218,12 +221,29 @@ if [ "$UNINSTALL" -eq 1 ]; then
         "${PREFIX}/libexec/ibus-engine-sweetime" \
         "${PREFIX}/libexec/ibus-engine-sweetime.bin" \
         "${PREFIX}/bin/sweet-settings" \
+        "${PREFIX}/bin/sweet-server" \
         "${PREFIX}/bin/sweet-zenz-pack" \
         "${PREFIX}/share/fcitx5/addon/sweetime.conf" \
         "${PREFIX}/share/fcitx5/addon/sweetui.conf" \
         "${PREFIX}/share/fcitx5/inputmethod/sweetime.conf" \
         "${PREFIX}/share/applications/sweet-settings.desktop"
     /usr/bin/rm -rf "${PREFIX}/share/sweet-ime" "${PREFIX}/share/fcitx5/themes"/sweet-ime-*
+    # The settings app registers the server's login startup for the user
+    # who ran it. Remove that entry when it starts this installation's server.
+    if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+        USER_HOME="$(/usr/bin/getent passwd "$SUDO_USER" 2>/dev/null | /usr/bin/cut -d: -f6 || true)"
+        USER_CONFIG="${USER_HOME:+$USER_HOME/.config}"
+    else
+        USER_CONFIG="${XDG_CONFIG_HOME:-${HOME:+$HOME/.config}}"
+    fi
+    SERVER_ENTRY="${USER_CONFIG:+$USER_CONFIG/autostart/sweet-ime-server.desktop}"
+    # The settings app writes the resolved path of the server it ships with.
+    REAL_PREFIX="$(/usr/bin/realpath -m -- "$PREFIX")"
+    if [ -n "$SERVER_ENTRY" ] && [ -f "$SERVER_ENTRY" ] &&
+        /bin/grep -qxF -e "TryExec=${REAL_PREFIX}/bin/sweet-server" \
+            -e "TryExec=${PREFIX}/bin/sweet-server" "$SERVER_ENTRY"; then
+        /usr/bin/rm -f "$SERVER_ENTRY"
+    fi
     echo "Sweet IME uninstalled from ${PREFIX} (addon dir: ${ADDON_DIR})."
     exit 0
 fi
@@ -355,6 +375,7 @@ printf 'PREFIX=%s\nADDON_DIR=%s\nIBUS_COMPONENT_DIR=%s\n' "$PREFIX" "$ADDON_DIR"
 # Replace the binaries last: if an earlier step fails, the old settings
 # binary keeps reporting the old version and the update can be retried.
 /usr/bin/install -Dm755 "$SCRIPT_DIR/files/bin/sweet-zenz-pack" "${PREFIX}/bin/sweet-zenz-pack"
+/usr/bin/install -Dm755 "$SCRIPT_DIR/files/bin/sweet-server" "${PREFIX}/bin/sweet-server"
 /usr/bin/install -Dm755 "$SCRIPT_DIR/files/bin/sweet-settings" "${PREFIX}/bin/sweet-settings"
 
 echo "Sweet IME installed to ${PREFIX} (fcitx5 addon: ${ADDON_DIR}/sweetime.so)."

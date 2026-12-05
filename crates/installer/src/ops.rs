@@ -322,9 +322,8 @@ pub fn register_uninstall(target: &Path) -> Result<()> {
         ("EstimatedSize", Value::Dword((dir_size(target) / 1024) as u32)),
     ];
     write_values(UNINSTALL_KEY, &values)?;
-    // Look for updates at sign-in. The settings app stays quiet unless there
-    // is one, and honors the setting that turns this off.
-    let check = [(UPDATE_CHECK_VALUE, Value::Str(format!("\"{t}\\sweet-settings.exe\" --check-update")))];
+    // Run enabled per-user tasks at sign-in: the server and the update check.
+    let check = [(UPDATE_CHECK_VALUE, Value::Str(format!("\"{t}\\sweet-settings.exe\" --sign-in")))];
     write_values(RUN_KEY, &check)
 }
 

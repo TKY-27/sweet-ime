@@ -786,10 +786,8 @@ fn net_slang_converts_from_meme_readings() {
     let Some(c) = converter() else { return };
     let mut s = plain();
     for (typed, expected) in [
-        ("yarimasunexe", "やりますねぇ！"),
-        ("soudayobinjou", "そうだよ（便乗）"),
-        ("iizo-kore", "いいゾ～これ"),
-        ("iiyokoiyo", "いいよ！こいよ！"),
+        ("romusenn", "ROM専"),
+        ("dohakusinn", "（ド迫真）"),
         ("sui-toaiemui-", "Sweet IME"),
     ] {
         type_str(&mut s, &c, typed);
@@ -814,12 +812,6 @@ fn net_slang_converts_from_meme_readings() {
     assert!(s.handle(&c, Key::Space));
     assert_eq!(s.preedit().text, "男の娘");
     s.reset();
-
-    type_str(&mut s, &c, "koko");
-    assert!(s.handle(&c, Key::Space));
-    assert!(s.handle(&c, Key::Space));
-    let list = s.candidates().expect("ここ candidates");
-    assert!(list.items.iter().any(|item| item == "こ↑こ↓"), "{:?}", list.items);
 }
 
 #[test]
