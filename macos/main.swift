@@ -90,7 +90,9 @@ private func run() -> Int32 {
         return checkInputSource(bundle)
     }
     if arguments.count == 3 && arguments[1] == "--candidate-panel-preview" {
-        return candidatePanelPreview(path: arguments[2]) ? EXIT_SUCCESS : EXIT_FAILURE
+        // The process starts on the main thread.
+        let ok = MainActor.assumeIsolated { candidatePanelPreview(path: arguments[2]) }
+        return ok ? EXIT_SUCCESS : EXIT_FAILURE
     }
     guard let dictionary = bundle.path(forResource: "system", ofType: "dict"),
         sweet_macos_load((dictionary as NSString).fileSystemRepresentation)

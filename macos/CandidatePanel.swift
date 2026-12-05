@@ -298,6 +298,7 @@ final class CandidatePanel: NSPanel {
 
 /// Shows the panel off-line for CI: checks selection, clicks and resizing,
 /// then writes the list in the light and dark appearances to `path`.
+@MainActor
 func candidatePanelPreview(path: String) -> Bool {
     _ = NSApplication.shared
     guard let screen = NSScreen.main else {
