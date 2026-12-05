@@ -3424,6 +3424,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sweet-server"
+version = "1.4.1"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "sweet-engine",
+ "sweet-zenz",
+]
+
+[[package]]
 name = "sweet-settings"
 version = "1.4.1"
 dependencies = [

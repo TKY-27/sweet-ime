@@ -58,6 +58,57 @@ Mozc `evaluation.tsv`（397 件）では、ラティスのみ **76.8%** に対�
 - コマンドラインでは `sweet-dictc --external <単語リスト> <出力.dict>` で作れます。できたファイルを `dictionaries` フォルダに置くと使われます。
 - Windows では、辞書を使っているアプリがファイルを開いたままにします。設定で削除できないときはオフにして、アプリを再起動してから削除してください。
 
+## sweet-server（karukan-server 互換の HTTP サーバー）
+
+IME 以外のプログラム（SKK クライアントなど）から Sweet IME の変換を使うためのサーバーです。[karukan](https://github.com/togatoga/karukan) の karukan-server と同じ API を話すので、karukan-server のクライアントはそのまま使えます（例: [goda-skk.vim](https://github.com/Shougo/goda-skk.vim) の `dictionary/karukan`）。学習はせず、受け取った読みや文章はログに残しません。
+
+### ビルドと起動
+```sh
+cargo build --release --locked -p sweet-server
+target/release/sweet-server [<system.dict>] [--listen 127.0.0.1:3000] [--zenz <.swz>]
+```
+- **辞書**: 省略すると、fcitx5 版と同じ順（`SWEET_IME_DICT`、データディレクトリ、`XDG_DATA_DIRS` の下の `sweet-ime/system.dict`）に探し、最後に実行ファイルと同じ場所を探します。自分で作る場合は、Mozc OSS 辞書と SudachiDict の両方が必要です（SudachiDict がないと `cost_adjustments.tsv` の語が見つからず失敗します）。版は CI の `MOZC_REF` と `scripts/package-linux.sh` に合わせてください。
+  ```sh
+  cargo build --release --locked -p sweet-dictc
+  target/release/sweet-dictc third_party/mozc-data/src/data/dictionary_oss data/system.dict third_party/sudachidict
+  ```
+- **待ち受け**: 既定は `127.0.0.1:3000`（karukan-server と同じ）です。`--listen` で変えられます。ループバック以外を指定すると、起動時に警告を出します。
+- **zenz モデル（任意）**: `--zenz`、環境変数 `SWEET_ZENZ`、インストール済みのもの（`scripts/get-zenz.sh` で入る `~/.local/share/sweet-ime/zenz.swz` など）の順に探し、見つからなければ辞書だけで変換します。
+
+systemd のユーザーユニットにする例:
+```ini
+# ~/.config/systemd/user/sweet-server.service
+[Unit]
+Description=sweet-server (Sweet IME over HTTP)
+
+[Service]
+ExecStart=%h/src/sweet-ime/target/release/sweet-server
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now sweet-server
+```
+
+### API
+```sh
+curl -s -X POST -d '{"hiragana":"かんじ","num_candidates":5}' http://127.0.0.1:3000/api/kanji/convert
+# {"candidates":["感じ","漢字","幹事","かんじ","監事"]}
+```
+- `POST /api/kanji/convert`: `hiragana`（読み、256 文字まで）、`context`（前の文、任意。末尾 256 文字を使います）、`num_candidates`（既定 1、1〜20。karukan-server と同じ）。候補は `sweet-cli eval` と同じく、モデルで並べ替えた最良のものの後に、ラティスの N-best を重複なく続けたものです。karukan-server の `model`・`beam_search_type` は受け取って無視します。
+- `GET /api/health`: `{"status":"ok"}`
+
+### 制限
+汎用の HTTP サーバーではありません。ブラウザからの DNS リバインディングや CSRF を避けるため、次の要求は拒否します。
+- `Origin` ヘッダーの付いた要求（403）
+- ループバックで待ち受けているときに、`Host` が `localhost`・`127.0.0.1`・`[::1]` 以外の要求、`Host` のない要求（403）
+- `Content-Length` のない POST（411）、`Transfer-Encoding` の付いた要求（501）、本文が 64 KiB を超える要求（413）、ヘッダーが 8 KiB を超える要求（431）
+
+接続は 10 秒何も届かなければ閉じ、同時に 16 本までです（それ以上は 503）。
+
 ## 設定ファイル一覧・`config.txt` リファレンス
 
 | ファイル | Windows (`%APPDATA%\SweetIME\`) | Linux (`$XDG_CONFIG_HOME/sweet-ime/`) | macOS (`~/Library/Application Support/SweetIME/`) |
