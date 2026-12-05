@@ -45,7 +45,7 @@ jobs:
         if: steps.dict-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: ./scripts/build-dictionary.ps1 -Output data/system.dict
-      - run: cargo test --locked -p sweet-macos -p sweet-settings -p sweet-zenz -- --test-threads=1
+      - run: cargo test --locked -p sweet-macos -p sweet-settings -p sweet-zenz -p sweet-server -- --test-threads=1
       - run: bash macos/build.sh
       - name: Smoke test the universal bundle on macos-15
         run: |
@@ -55,6 +55,7 @@ jobs:
           ditto -x -k out/SweetIME-macOS.zip "$stage"
           codesign --verify --deep --strict "$stage/Sweet IME.app"
           "$stage/Sweet IME.app/Contents/MacOS/SweetIME" --smoke-test
+          python3 crates/server/tests/packaged_server.py "$stage/Sweet IME.app/Contents/Resources/Sweet IME Settings.app/Contents/MacOS/sweet-server"
           if arch -x86_64 /usr/bin/true 2>/dev/null; then
             arch -x86_64 "$stage/Sweet IME.app/Contents/MacOS/SweetIME" --smoke-test
           fi

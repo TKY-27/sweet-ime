@@ -6,7 +6,7 @@
   dist\{x64,x86}\sweet_tsf_core-<version>.dll and core.txt naming it (the
   core the entry DLL loads; running apps switch to a new one on focus),
   dist\system.dict,
-  dist\sweet-settings.exe, dist\tools\sweet-zenz-pack.exe,
+  dist\sweet-settings.exe, dist\sweet-server.exe, dist\tools\sweet-zenz-pack.exe,
   dist\get-zenz.ps1, dist\licenses\*
 
   The zenz neural model is NOT bundled (it is CC BY-SA 4.0); users fetch
@@ -41,7 +41,7 @@ try {
         }
     }
 
-    $x64Packages = @('-p', 'sweet-tsf', '-p', 'sweet-tsf-shim', '-p', 'sweet-zenz', '-p', 'sweet-settings', '-p', 'sweet-installer')
+    $x64Packages = @('-p', 'sweet-tsf', '-p', 'sweet-tsf-shim', '-p', 'sweet-zenz', '-p', 'sweet-settings', '-p', 'sweet-server', '-p', 'sweet-installer')
     if (-not $dictSource) {
         $x64Packages += @('-p', 'sweet-dictc')
     }
@@ -73,6 +73,7 @@ try {
     }
     Copy-Item target\release\sweet-zenz-pack.exe "$dist\tools\"
     Copy-Item target\release\sweet-settings.exe "$dist\"
+    Copy-Item target\release\sweet-server.exe "$dist\"
     Copy-Item scripts\get-zenz.ps1 "$dist\"
 
     if ($dictSource) {
