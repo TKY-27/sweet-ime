@@ -53,11 +53,13 @@ for arch in arm64 x86_64; do
     [[ $arch != arm64 ]] || rust_arch=aarch64
     target="$rust_arch-apple-darwin"
     binaries="$CARGO_TARGET_DIR/$target/release"
-    xcrun clang -O2 -arch "$arch" -fobjc-arc -Wall -Wextra -Wno-unused-parameter \
-        macos/main.m macos/candidate_panel.m "$binaries/libsweet_macos.a" -o "$work/SweetIME-$arch" \
+    xcrun swiftc -O -swift-version 5 -target "$arch-apple-macos$MACOSX_DEPLOYMENT_TARGET" \
+        -import-objc-header macos/bridging.h \
+        macos/main.swift macos/InputController.swift macos/CandidatePanel.swift \
+        -Xlinker "$binaries/libsweet_macos.a" -o "$work/SweetIME-$arch" \
         -framework AppKit -framework Carbon -framework CoreFoundation -framework InputMethodKit \
-        -framework QuartzCore -framework Security \
-        -liconv -lSystem -lc -lm
+        -framework Security -framework SwiftUI \
+        -liconv -lc -lm
     cp "$binaries/sweet-settings" "$work/sweet-settings-$arch"
     cp "$binaries/sweet-zenz-pack" "$work/sweet-zenz-pack-$arch"
     cp "$binaries/sweet-server" "$work/sweet-server-$arch"
