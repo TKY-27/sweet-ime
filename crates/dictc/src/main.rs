@@ -63,6 +63,7 @@ fn main() -> Result<()> {
     let matrix: Vec<i16> = it
         .map(|l| l.trim().parse::<i32>().map(|v| v.clamp(i16::MIN as i32, i16::MAX as i32) as i16))
         .collect::<Result<_, _>>()?;
+    drop(conn);
     if matrix.len() != dim * dim {
         bail!("matrix has {} values, expected {}", matrix.len(), dim * dim);
     }
